@@ -1,12 +1,18 @@
 import easternCupThemeUrl from '../assets/audio/eastern-cup-theme-v1.m4a';
 import leagueCupThemeUrl from '../assets/audio/league-cup-theme-v1.m4a';
 import leagueSeasonBedUrl from '../assets/audio/league-season-v1.m4a';
+import leagueSeasonBedBUrl from '../assets/audio/league-season-v2.m4a';
+import leagueSeasonBedCUrl from '../assets/audio/league-season-v3.m4a';
 import mainlandCupThemeUrl from '../assets/audio/mainland-cup-theme-v1.m4a';
+import seasonClosingUrl from '../assets/audio/season-closing-v1.m4a';
+import seasonOpeningUrl from '../assets/audio/season-opening-v1.m4a';
 import southernCupThemeUrl from '../assets/audio/southern-cup-theme-v1.m4a';
 import superCupThemeUrl from '../assets/audio/super-cup-theme-v1.m4a';
 import worldCupThemeUrl from '../assets/audio/world-cup-theme-v1.m4a';
 import worldCupFinalUrl from '../assets/audio/world-cup-final-v1.m4a';
 import worldCupChampionUrl from '../assets/audio/world-cup-champion-v1.m4a';
+import worldCupOpeningUrl from '../assets/audio/world-cup-opening-v1.m4a';
+import worldCupClosingUrl from '../assets/audio/world-cup-closing-v1.m4a';
 import type { CompetitionType } from '../types/match';
 import { getFeedbackPreferences } from './preferences';
 
@@ -19,7 +25,35 @@ export type AmbientMusicScene =
   | 'eastern_cup'
   | 'world_cup'
   | 'world_cup_final'
-  | 'world_cup_champion';
+  | 'world_cup_champion'
+  | 'season_opening'
+  | 'season_closing'
+  | 'world_cup_opening'
+  | 'world_cup_closing';
+
+/**
+ * The four scenes that exist only under a ceremony page.
+ *
+ * A ceremony is not a place the viewer navigates to, so these scenes never
+ * become the selected identity and never appear in the now-playing bar as one.
+ * They are reached through an override, which is what lets a page borrow the
+ * music session for as long as it is on screen.
+ */
+export const CEREMONY_MUSIC_SCENES: readonly AmbientMusicScene[] = [
+  'season_opening',
+  'season_closing',
+  'world_cup_opening',
+  'world_cup_closing',
+];
+
+export interface AmbientMusicTrack {
+  /** One entry is a single track; several are a pool that plays at random. */
+  sources: readonly string[];
+  loop: boolean;
+  gain: number;
+  /** With more than one source, start another random track when this one ends. */
+  rotate: boolean;
+}
 
 interface ActiveMusic {
   owner: string;
@@ -53,19 +87,34 @@ export interface AmbientMusicDuckOptions {
 
 // Browser-decoded PCM is normalized to roughly -23.5 dBFS RMS per looping
 // track. The champion cue stays two decibels forward without returning to the
-// previous near-full-scale music mix.
-export const AMBIENT_MUSIC_TRACKS: Readonly<Record<AmbientMusicScene, { source: string; loop: boolean; gain: number }>> = {
+// previous near-full-scale music mix, and the ceremony cues sit one and a half
+// decibels forward of the cup themes because a page of the annual is the
+// foreground rather than the background.
+export const AMBIENT_MUSIC_TRACKS: Readonly<Record<AmbientMusicScene, AmbientMusicTrack>> = {
   // The bed sits under everything else, so it is mixed a third quieter than the
-  // quietest fanfare. A track that plays for an hour has to be easy to forget.
-  league_season: { source: leagueSeasonBedUrl, loop: true, gain: 0.22 },
-  league_cup: { source: leagueCupThemeUrl, loop: true, gain: 0.35 },
-  super_cup: { source: superCupThemeUrl, loop: true, gain: 0.3 },
-  mainland_cup: { source: mainlandCupThemeUrl, loop: true, gain: 0.33 },
-  southern_cup: { source: southernCupThemeUrl, loop: true, gain: 0.39 },
-  eastern_cup: { source: easternCupThemeUrl, loop: true, gain: 0.35 },
-  world_cup: { source: worldCupThemeUrl, loop: true, gain: 0.34 },
-  world_cup_final: { source: worldCupFinalUrl, loop: false, gain: 0.36 },
-  world_cup_champion: { source: worldCupChampionUrl, loop: false, gain: 0.41 },
+  // quietest fanfare. A track that plays for an hour has to be easy to forget,
+  // which is also why it is a pool: one score repeating for an hour is the
+  // thing a listener notices, three of them arriving at random is not.
+  league_season: {
+    sources: [leagueSeasonBedUrl, leagueSeasonBedBUrl, leagueSeasonBedCUrl],
+    loop: false,
+    gain: 0.22,
+    rotate: true,
+  },
+  league_cup: { sources: [leagueCupThemeUrl], loop: true, gain: 0.35, rotate: false },
+  super_cup: { sources: [superCupThemeUrl], loop: true, gain: 0.3, rotate: false },
+  mainland_cup: { sources: [mainlandCupThemeUrl], loop: true, gain: 0.33, rotate: false },
+  southern_cup: { sources: [southernCupThemeUrl], loop: true, gain: 0.39, rotate: false },
+  eastern_cup: { sources: [easternCupThemeUrl], loop: true, gain: 0.35, rotate: false },
+  world_cup: { sources: [worldCupThemeUrl], loop: true, gain: 0.34, rotate: false },
+  world_cup_final: { sources: [worldCupFinalUrl], loop: false, gain: 0.36, rotate: false },
+  world_cup_champion: { sources: [worldCupChampionUrl], loop: false, gain: 0.41, rotate: false },
+  // A ceremony cue is one statement under a page that waits to be turned, so
+  // none of them loops and none of them rotates: when it lands, it is over.
+  season_opening: { sources: [seasonOpeningUrl], loop: false, gain: 0.32, rotate: false },
+  season_closing: { sources: [seasonClosingUrl], loop: false, gain: 0.31, rotate: false },
+  world_cup_opening: { sources: [worldCupOpeningUrl], loop: false, gain: 0.32, rotate: false },
+  world_cup_closing: { sources: [worldCupClosingUrl], loop: false, gain: 0.31, rotate: false },
 };
 
 export function ambientMusicSceneForFinal(
@@ -84,6 +133,10 @@ export function ambientMusicSceneForFinal(
 }
 
 let activeMusic: ActiveMusic | null = null;
+/** The last source each scene played, so a pool never repeats itself back to back. */
+const lastSourceByScene = new Map<AmbientMusicScene, string>();
+/** A pool handover is a seam between two unrelated pieces, so it fades rather than cuts. */
+const ROTATE_FADE_IN_MS = 600;
 
 function clamp(value: number, min = 0, max = 1): number {
   return Math.max(min, Math.min(max, value));
@@ -94,16 +147,44 @@ function report(owner: string, scene: AmbientMusicScene, state: 'started' | 'blo
   window.dispatchEvent(new CustomEvent('football-ambient-music', { detail: { owner, scene, state } }));
 }
 
-function releaseAudio(current: ActiveMusic, state: 'blocked' | 'stopped'): void {
+function pickSource(scene: AmbientMusicScene): string {
+  const pool = AMBIENT_MUSIC_TRACKS[scene].sources;
+  if (pool.length === 1) return pool[0];
+  const last = lastSourceByScene.get(scene);
+  const candidates = pool.filter(source => source !== last);
+  const choice = candidates[Math.floor(Math.random() * candidates.length)] ?? pool[0];
+  lastSourceByScene.set(scene, choice);
+  return choice;
+}
+
+function createAudio(scene: AmbientMusicScene): HTMLAudioElement {
+  const track = AMBIENT_MUSIC_TRACKS[scene];
+  const audio = new Audio(pickSource(scene));
+  audio.preload = 'auto';
+  // A pool that has been reduced to one source has nothing to rotate into, so
+  // it falls back to looping rather than ending in silence.
+  audio.loop = track.loop || (track.rotate && track.sources.length === 1);
+  return audio;
+}
+
+function clearTimers(current: ActiveMusic): void {
   if (current.fadeTimer !== null) clearInterval(current.fadeTimer);
   if (current.duckTimer !== null) clearTimeout(current.duckTimer);
   current.fadeTimer = null;
   current.duckTimer = null;
   current.duckUntil = 0;
   current.duckReleaseMs = 0;
-  current.audio.pause();
-  current.audio.removeAttribute('src');
-  current.audio.load();
+}
+
+function discardAudio(audio: HTMLAudioElement): void {
+  audio.pause();
+  audio.removeAttribute('src');
+  audio.load();
+}
+
+function releaseAudio(current: ActiveMusic, state: 'blocked' | 'stopped'): void {
+  clearTimers(current);
+  discardAudio(current.audio);
   report(current.owner, current.scene, state);
 }
 
@@ -125,6 +206,56 @@ function fadeAudio(current: ActiveMusic, target: number, durationMs: number, onC
     current.fadeTimer = null;
     onComplete?.();
   }, 25);
+}
+
+/**
+ * Play whatever `current.audio` currently holds and wire its ending.
+ *
+ * Used for the first track of a lease and for every pool handover, so a
+ * rotated track gets the same fade, the same duck state and the same blocked
+ * handling as the one the viewer asked for.
+ */
+function startPlayback(current: ActiveMusic, fadeInMs: number): Promise<boolean> {
+  const track = AMBIENT_MUSIC_TRACKS[current.scene];
+  const preferences = getFeedbackPreferences();
+  const targetVolume = clamp(track.gain * preferences.musicVolume);
+  current.targetVolume = targetVolume;
+  current.duckFactor = 1;
+  current.duckUntil = 0;
+  current.duckReleaseMs = 0;
+  current.audio.volume = fadeInMs > 0 ? 0 : targetVolume;
+  current.audio.addEventListener('ended', () => handleEnded(current), { once: true });
+  return current.audio.play()
+    .then(() => {
+      if (activeMusic !== current) return false;
+      if (fadeInMs > 0) fadeAudio(current, targetVolume, fadeInMs);
+      report(current.owner, current.scene, 'started');
+      return true;
+    })
+    .catch(() => {
+      if (activeMusic === current) activeMusic = null;
+      current.requested = false;
+      releaseAudio(current, 'blocked');
+      return false;
+    });
+}
+
+function handleEnded(current: ActiveMusic): void {
+  if (activeMusic !== current) return;
+  const track = AMBIENT_MUSIC_TRACKS[current.scene];
+  if (current.requested && track.rotate && track.sources.length > 1) {
+    // The lease survives the handover: the viewer asked for a scene, not for a
+    // file, and the next piece of the pool is the same scene.
+    clearTimers(current);
+    discardAudio(current.audio);
+    current.audio = createAudio(current.scene);
+    void startPlayback(current, ROTATE_FADE_IN_MS);
+    return;
+  }
+  activeMusic = null;
+  current.requested = false;
+  clearTimers(current);
+  report(current.owner, current.scene, 'ended');
 }
 
 function stopActive(owner?: string, fadeOutMs = 0): void {
@@ -160,18 +291,12 @@ export function startAmbientMusic(
   }
 
   stopActive(undefined, options.transitionMs ?? 0);
-  const track = AMBIENT_MUSIC_TRACKS[scene];
-  const audio = new Audio(track.source);
-  audio.preload = 'auto';
-  audio.loop = track.loop;
-  const targetVolume = clamp(track.gain * preferences.musicVolume);
-  audio.volume = options.fadeInMs ? 0 : targetVolume;
   const current: ActiveMusic = {
     owner,
     scene,
-    audio,
+    audio: createAudio(scene),
     requested: true,
-    targetVolume,
+    targetVolume: 0,
     duckFactor: 1,
     duckUntil: 0,
     duckReleaseMs: 0,
@@ -179,29 +304,7 @@ export function startAmbientMusic(
     duckTimer: null,
   };
   activeMusic = current;
-  audio.addEventListener('ended', () => {
-    if (activeMusic !== current) return;
-    activeMusic = null;
-    current.requested = false;
-    if (current.fadeTimer !== null) clearInterval(current.fadeTimer);
-    if (current.duckTimer !== null) clearTimeout(current.duckTimer);
-    current.fadeTimer = null;
-    current.duckTimer = null;
-    report(owner, scene, 'ended');
-  }, { once: true });
-  const started = audio.play()
-    .then(() => {
-      if (activeMusic !== current) return false;
-      if (options.fadeInMs) fadeAudio(current, targetVolume, options.fadeInMs);
-      report(owner, scene, 'started');
-      return true;
-    })
-    .catch(() => {
-      if (activeMusic === current) activeMusic = null;
-      current.requested = false;
-      releaseAudio(current, 'blocked');
-      return false;
-    });
+  const started = startPlayback(current, options.fadeInMs ?? 0);
   return { started, stop: fadeOutMs => stopActive(owner, fadeOutMs) };
 }
 

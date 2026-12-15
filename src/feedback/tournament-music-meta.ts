@@ -19,4 +19,10 @@ export const TOURNAMENT_MUSIC_META: Readonly<Record<AmbientMusicScene, Tournamen
   world_cup: { label: '世界杯主题', tone: 'emerald' },
   world_cup_final: { label: '世界杯决赛主题', tone: 'emerald' },
   world_cup_champion: { label: '世界杯冠军主题', tone: 'emerald' },
+  // Ceremony cues are only ever an override, so their labels are read by the
+  // now-playing bar while a page of the annual is on screen.
+  season_opening: { label: '赛季开幕典礼', tone: 'amber' },
+  season_closing: { label: '赛季封盘典礼', tone: 'amber' },
+  world_cup_opening: { label: '环球冠军杯开幕典礼', tone: 'emerald' },
+  world_cup_closing: { label: '环球冠军杯闭幕典礼', tone: 'emerald' },
 };

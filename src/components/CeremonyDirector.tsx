@@ -1,15 +1,21 @@
 import { Suspense, lazy, useEffect, useMemo } from 'react';
 import { playGameFeedback, playUiFeedback } from '../feedback/game-feedback';
+import {
+  overrideTournamentMusic,
+  useTournamentMusicSession,
+} from '../feedback/tournament-music-session';
 import { useGameStore } from '../store/game-store';
 import { countCeremonyLines, ceremonyScope, deriveCeremonies } from './ceremony/ceremony-content';
+import { ceremonyMusicScene } from './ceremony/ceremony-music';
 import { ceremonySettle, ceremonyTiming } from './ceremony/ceremony-motion';
 import {
+  dismissAllCeremonies,
   dismissCeremony,
   requestCeremony,
   setCeremonyScope,
   useCeremonySession,
 } from './ceremony/ceremony-session';
-import { CEREMONY_HOLDS, ceremonyKey, type CeremonyRequest } from './ceremony/ceremony-types';
+import { ceremonyKey, type CeremonyRequest } from './ceremony/ceremony-types';
 import { usePrefersReducedMotion } from './ceremony/use-reduced-motion';
 
 /**
@@ -21,11 +27,16 @@ import { usePrefersReducedMotion } from './ceremony/use-reduced-motion';
  */
 const CeremonyOverlay = lazy(() => import('./ceremony/CeremonyOverlay'));
 
+/** The owner a ceremony page borrows the music session under. */
+const CEREMONY_MUSIC_OWNER = 'ceremony-page';
+
 /**
- * The one sound each page is allowed.
+ * The one sound each page is allowed when it has no score of its own.
  *
  * Existing cues only. A ceremony is a page of the annual, not a new event in
- * the simulation, so it borrows the season cues rather than adding a voice.
+ * the simulation, so it borrows the season cues rather than adding a voice —
+ * and a page that is already carrying a score stays silent here, because two
+ * things arriving at once is clutter rather than ceremony.
  */
 const PAGE_SOUND: Readonly<Record<CeremonyRequest['kind'], () => void>> = {
   season_opening: () => playGameFeedback('start'),
@@ -49,6 +60,7 @@ export default function CeremonyDirector() {
   const world = useGameStore(state => state.world);
   const favoriteTeamIds = useGameStore(state => state.favoriteTeamIds);
   const session = useCeremonySession();
+  const music = useTournamentMusicSession();
   const reducedMotion = usePrefersReducedMotion();
   const current = session.current;
 
@@ -59,21 +71,30 @@ export default function CeremonyDirector() {
 
   useEffect(() => {
     if (!world) return;
-    const requests = deriveCeremonies(world, { favoriteTeamIds });
-    // One page turns at a time. The rarest holding ceremony leads; stamps,
-    // which cost no click, follow it out.
-    const holding = requests.find(request => CEREMONY_HOLDS[request.kind]);
-    if (holding) requestCeremony(holding);
-    for (const request of requests) {
-      if (CEREMONY_HOLDS[request.kind]) continue;
+    // Every page the world has earned waits its turn. The rarest leads, and the
+    // ones behind it queue rather than being dropped: a season opening is only
+    // derivable while its window is open, so a page that lost a race would
+    // never be asked for again.
+    for (const request of deriveCeremonies(world, { favoriteTeamIds })) {
       requestCeremony(request);
     }
   }, [favoriteTeamIds, world]);
 
+  const scene = current ? ceremonyMusicScene(current.kind) : null;
+  // A match being watched owns the speakers, and a pause the viewer asked for
+  // is an instruction rather than a preference: neither may be overridden by a
+  // page turning underneath them.
+  const scored = scene !== null && music.heldCount === 0 && !music.manuallyPaused;
+
   useEffect(() => {
-    if (!current) return;
+    if (!scene || !scored) return;
+    return overrideTournamentMusic(CEREMONY_MUSIC_OWNER, scene);
+  }, [scene, scored]);
+
+  useEffect(() => {
+    if (!current || scored) return;
     PAGE_SOUND[current.kind]();
-  }, [current]);
+  }, [current, scored]);
 
   const timing = useMemo(
     () => (current ? ceremonyTiming(current.kind, reducedMotion) : null),
@@ -94,7 +115,9 @@ export default function CeremonyDirector() {
         request={current}
         timing={timing}
         dismissAfter={dismissAfter}
+        queued={session.pending}
         onDismiss={dismissCeremony}
+        onSkipAll={dismissAllCeremonies}
       />
     </Suspense>
   );

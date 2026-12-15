@@ -3,6 +3,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { editionStorageKey } from '../../edition/policy';
 import {
+  dismissAllCeremonies,
   dismissCeremony,
   getCeremonySession,
   requestCeremony,
@@ -62,6 +63,25 @@ describe('ceremony session', () => {
   it('ignores a dismiss with nothing on screen', () => {
     const before = getCeremonySession().revision;
     dismissCeremony();
+    expect(getCeremonySession().revision).toBe(before);
+  });
+
+  it('closes the whole stack at once and keeps the pages it skipped seen', () => {
+    requestCeremony(opening(3));
+    requestCeremony(stamp('alpha'));
+    expect(getCeremonySession().pending).toBe(1);
+
+    dismissAllCeremonies();
+    expect(getCeremonySession().current).toBeNull();
+    expect(getCeremonySession().pending).toBe(0);
+    // A page that was skipped must not come back on the next unrelated change.
+    expect(requestCeremony(opening(3))).toBe(false);
+    expect(requestCeremony(stamp('alpha'))).toBe(false);
+  });
+
+  it('ignores a dismiss-all with nothing on screen', () => {
+    const before = getCeremonySession().revision;
+    dismissAllCeremonies();
     expect(getCeremonySession().revision).toBe(before);
   });
 

@@ -206,6 +206,120 @@ const LEAGUE_SCORES: CompetitionScore[] = [
     intensity: 0.58,
     style: 'league',
   },
+  {
+    name: 'league-season-v2',
+    bpm: 92,
+    bars: 12,
+    progression: [
+      [48, 55, 60, 64], [45, 52, 57, 60], [41, 48, 53, 57], [43, 50, 55, 59],
+    ],
+    melody: [
+      [1, 0, 1.5, 64, 0.46], [1, 2, 1, 67, 0.44], [2, 1, 2, 72, 0.5],
+      [5, 0, 1, 69, 0.46], [5, 2, 1.5, 67, 0.44], [6, 1.5, 2, 65, 0.48],
+      [9, 0, 1.5, 72, 0.48], [9, 2.5, 1, 69, 0.46], [10, 1, 2, 65, 0.5],
+    ],
+    intensity: 0.56,
+    style: 'league',
+  },
+  {
+    name: 'league-season-v3',
+    bpm: 96,
+    bars: 12,
+    progression: [
+      [50, 57, 62, 65], [48, 55, 60, 64], [46, 53, 58, 62], [45, 52, 57, 60],
+    ],
+    melody: [
+      [1, 0, 1.5, 67, 0.46], [1, 2, 1, 64, 0.44], [2, 1, 2, 62, 0.5],
+      [5, 0, 1, 69, 0.46], [5, 2, 1.5, 67, 0.44], [6, 1.5, 2, 65, 0.48],
+      [9, 0, 1.5, 72, 0.48], [9, 2.5, 1, 67, 0.46], [10, 1, 2, 62, 0.5],
+    ],
+    intensity: 0.54,
+    style: 'league',
+  },
+];
+
+/**
+ * The four ceremonies that hold a page.
+ *
+ * A ceremony is a page of the annual, so its music is one short statement that
+ * lands and stops rather than a loop: six bars, a single pass of a three-chord
+ * progression twice, and a last note on the root. All four share one harmonic
+ * family so that a season opening and a World Cup closing sound like the same
+ * publication, and none of them is longer than the page it sits under.
+ */
+const CEREMONY_SCORES: CompetitionScore[] = [
+  {
+    name: 'season-opening-v1',
+    bpm: 100,
+    bars: 6,
+    progression: [
+      [50, 57, 62, 65], [46, 53, 58, 62], [48, 55, 60, 64],
+    ],
+    melody: [
+      [0, 0, 1, 62, 0.8], [0, 1.5, 0.5, 65, 0.82], [0, 2, 2, 69, 0.9],
+      [1, 0, 1, 70, 0.84], [1, 1.5, 0.5, 69, 0.8], [1, 2, 1.5, 65, 0.86],
+      [2, 0, 1, 67, 0.84], [2, 1.5, 0.5, 69, 0.86], [2, 2, 2, 72, 0.92],
+      [3, 0, 0.75, 74, 0.9], [3, 1, 0.75, 72, 0.86], [3, 2, 2, 69, 0.9],
+      [4, 0, 1, 70, 0.86], [4, 1.5, 0.5, 72, 0.88], [4, 2, 2, 74, 0.94],
+      [5, 0, 1, 67, 0.9], [5, 1.5, 0.5, 64, 0.86], [5, 2, 2.5, 60, 0.96],
+    ],
+    intensity: 0.88,
+    style: 'ceremony',
+  },
+  {
+    name: 'season-closing-v1',
+    bpm: 92,
+    bars: 6,
+    progression: [
+      [46, 53, 58, 62], [48, 55, 60, 64], [53, 60, 65, 69],
+    ],
+    melody: [
+      [0, 0, 1, 70, 0.84], [0, 1.5, 0.5, 69, 0.8], [0, 2, 2, 65, 0.88],
+      [1, 0, 1, 67, 0.84], [1, 1.5, 0.5, 64, 0.82], [1, 2, 2, 60, 0.88],
+      [2, 0, 1, 65, 0.86], [2, 1.5, 0.5, 69, 0.88], [2, 2, 2, 72, 0.94],
+      [3, 0, 0.75, 74, 0.9], [3, 1, 0.75, 70, 0.86], [3, 2, 2, 65, 0.9],
+      [4, 0, 1, 67, 0.88], [4, 1.5, 0.5, 72, 0.9], [4, 2, 2, 76, 0.96],
+      [5, 0, 1, 77, 0.96], [5, 1.5, 0.5, 72, 0.9], [5, 2, 2.5, 65, 1],
+    ],
+    intensity: 0.9,
+    style: 'ceremony',
+  },
+  {
+    name: 'world-cup-opening-v1',
+    bpm: 108,
+    bars: 6,
+    progression: [
+      [45, 52, 57, 60], [41, 48, 53, 57], [48, 55, 60, 64],
+    ],
+    melody: [
+      [0, 0, 0.5, 69, 0.86], [0, 0.75, 0.5, 69, 0.84], [0, 1.5, 0.5, 72, 0.88], [0, 2.25, 1.5, 76, 0.96],
+      [1, 0, 1, 77, 0.92], [1, 1.5, 0.5, 72, 0.86], [1, 2, 2, 69, 0.9],
+      [2, 0, 0.75, 67, 0.86], [2, 1, 0.75, 72, 0.9], [2, 2, 2, 76, 0.96],
+      [3, 0, 0.5, 69, 0.88], [3, 0.75, 0.5, 72, 0.9], [3, 1.5, 0.5, 76, 0.92], [3, 2.25, 1.5, 81, 1],
+      [4, 0, 1, 77, 0.94], [4, 1.5, 0.5, 76, 0.9], [4, 2, 2, 72, 0.92],
+      [5, 0, 1, 76, 0.94], [5, 1.5, 0.5, 79, 0.92], [5, 2, 2.5, 72, 1],
+    ],
+    intensity: 0.94,
+    style: 'ceremony',
+  },
+  {
+    name: 'world-cup-closing-v1',
+    bpm: 104,
+    bars: 6,
+    progression: [
+      [41, 48, 53, 57], [43, 50, 55, 59], [48, 55, 60, 64],
+    ],
+    melody: [
+      [0, 0, 1, 72, 0.86], [0, 1.5, 0.5, 69, 0.84], [0, 2, 2, 65, 0.9],
+      [1, 0, 1, 67, 0.86], [1, 1.5, 0.5, 71, 0.88], [1, 2, 2, 74, 0.94],
+      [2, 0, 0.75, 76, 0.92], [2, 1, 0.75, 72, 0.88], [2, 2, 2, 67, 0.92],
+      [3, 0, 1, 69, 0.88], [3, 1.5, 0.5, 72, 0.9], [3, 2, 2, 77, 0.96],
+      [4, 0, 1, 79, 0.96], [4, 1.5, 0.5, 74, 0.9], [4, 2, 2, 71, 0.92],
+      [5, 0, 1, 79, 0.96], [5, 1.5, 0.5, 76, 0.94], [5, 2, 2.5, 72, 1],
+    ],
+    intensity: 0.95,
+    style: 'ceremony',
+  },
 ];
 
 function midiFrequency(midi: number): number {
@@ -628,9 +742,36 @@ function writeTrack(name: string, wave: Buffer, bitrate: number): void {
   process.stdout.write(`${name}.m4a\n`);
 }
 
-for (const score of SCORES) writeTrack(score.name, renderScore(score), 112_000);
-for (const score of COMPETITION_SCORES) writeTrack(score.name, renderCompetitionScore(score), 96_000);
+/**
+ * Rebuild only the named tracks with `--only=name-a,name-b`.
+ *
+ * The full run rewrites every committed asset, which is the right thing for a
+ * generator change and the wrong thing when one new score is added: an
+ * unchanged track whose encoder output differs by a byte would show up as a
+ * diff nobody asked for.
+ */
+const onlyArg = process.argv.find(argument => argument.startsWith('--only='));
+const onlyNames = onlyArg
+  ? new Set(onlyArg.slice('--only='.length).split(',').filter(Boolean))
+  : null;
+function shouldWrite(name: string): boolean {
+  return onlyNames === null || onlyNames.has(name);
+}
+
+for (const score of SCORES) {
+  if (shouldWrite(score.name)) writeTrack(score.name, renderScore(score), 112_000);
+}
+for (const score of COMPETITION_SCORES) {
+  if (shouldWrite(score.name)) writeTrack(score.name, renderCompetitionScore(score), 96_000);
+}
 // The bed runs for forty-two seconds and is mostly pads, so it can afford a
 // lower bitrate than the fanfares without anyone hearing the difference.
-for (const score of LEAGUE_SCORES) writeTrack(score.name, renderCompetitionScore(score), 72_000);
+for (const score of LEAGUE_SCORES) {
+  if (shouldWrite(score.name)) writeTrack(score.name, renderCompetitionScore(score), 72_000);
+}
+// A ceremony cue is a short statement under a page that waits to be turned, so
+// it keeps the fanfare bitrate rather than the bed's.
+for (const score of CEREMONY_SCORES) {
+  if (shouldWrite(score.name)) writeTrack(score.name, renderCompetitionScore(score), 96_000);
+}
 rmSync(tempDir, { recursive: true, force: true });

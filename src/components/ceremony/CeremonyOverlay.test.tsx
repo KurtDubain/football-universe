@@ -68,7 +68,9 @@ afterEach(() => {
 
 const overlay = () => document.querySelector('[data-testid="ceremony-overlay"]');
 const skip = () => document.querySelector('[data-testid="ceremony-skip"]') as HTMLButtonElement;
+const skipAll = () => document.querySelector('[data-testid="ceremony-skip-all"]') as HTMLButtonElement | null;
 const folio = () => document.querySelector('[data-testid="ceremony-folio"]')?.textContent;
+const queue = () => document.querySelector('[data-testid="ceremony-queue"]')?.textContent;
 
 function render(request: CeremonyRequest, onDismiss = vi.fn(), dismissAfter: number | null = null) {
   act(() => root.render(
@@ -76,7 +78,9 @@ function render(request: CeremonyRequest, onDismiss = vi.fn(), dismissAfter: num
       request={request}
       timing={ceremonyTiming(request.kind, false)}
       dismissAfter={dismissAfter}
+      queued={0}
       onDismiss={onDismiss}
+      onSkipAll={vi.fn()}
     />,
   ));
   return onDismiss;
@@ -173,5 +177,46 @@ describe('CeremonyOverlay', () => {
   it('takes the focus so a keyboard viewer lands on the page turn', () => {
     render(closing());
     expect(document.activeElement).toBe(skip());
+  });
+
+  it('prints the champion crest and the trophy the season was won for', () => {
+    render(closing());
+    // Crest and trophy, drawn from the identity module the rest of the product uses.
+    expect(document.querySelectorAll('.ceremony-champion-marks svg')).toHaveLength(2);
+    expect(document.querySelector('.ceremony-podium .ceremony-crest svg')).not.toBeNull();
+
+    // The awards page carries the crest of the club each honour belongs to.
+    act(() => skip().click());
+    expect(document.querySelector('.ceremony-honours .ceremony-crest svg')).not.toBeNull();
+  });
+
+  it('counts the pages waiting behind this one and can close the whole stack', () => {
+    const onSkipAll = vi.fn();
+    act(() => root.render(
+      <CeremonyOverlay
+        request={stamp()}
+        timing={ceremonyTiming('cup_stamp', false)}
+        dismissAfter={null}
+        queued={2}
+        onDismiss={vi.fn()}
+        onSkipAll={onSkipAll}
+      />,
+    ));
+
+    expect(overlay()?.getAttribute('data-ceremony-queued')).toBe('2');
+    expect(queue()).toBe('另有 2 场待翻');
+    act(() => skipAll()?.click());
+    expect(onSkipAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers no way out of a stack when only one page is on the desk', () => {
+    render(stamp());
+    expect(skipAll()).toBeNull();
+    expect(queue()).toBeUndefined();
+  });
+
+  it('offers a way out once a ceremony itself turns more than one page', () => {
+    render(closing());
+    expect(skipAll()).not.toBeNull();
   });
 });

@@ -17,6 +17,17 @@ export interface TournamentMusicSessionSnapshot {
   status: TournamentMusicPlaybackStatus;
   backgroundHeld: boolean;
   overrideActive: boolean;
+  /**
+   * How many owners are holding the bed right now.
+   *
+   * `backgroundHeld` answers "should the bed be silent", which an override
+   * deliberately defeats. A caller that wants to know whether something else
+   * already owns the speakers — a ceremony asking for its own score while a
+   * match is being watched — has to read the holds themselves.
+   */
+  heldCount: number;
+  /** True when the viewer paused playback themselves, rather than the bed idling out. */
+  manuallyPaused: boolean;
   /** True when the bed faded itself out after a long silence, not by request. */
   idlePaused: boolean;
   revision: number;
@@ -59,6 +70,8 @@ function buildSnapshot(): TournamentMusicSessionSnapshot {
     status: state.status,
     backgroundHeld: holds.size > 0 && !override,
     overrideActive: Boolean(override),
+    heldCount: holds.size,
+    manuallyPaused: state.manuallyPaused,
     idlePaused: state.idlePaused,
     revision: state.revision,
   };

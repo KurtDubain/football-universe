@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_FEEDBACK_PREFERENCES, setFeedbackPreferences } from './preferences';
 import {
   AMBIENT_MUSIC_TRACKS,
+  CEREMONY_MUSIC_SCENES,
   ambientMusicSceneForFinal,
   duckAmbientMusic,
   startAmbientMusic,
@@ -18,15 +19,25 @@ class AudioMock {
   loop = false;
   volume = 1;
   paused = false;
+  listeners: Array<[string, () => void]> = [];
   play = vi.fn(() => AudioMock.playImpl());
   pause = vi.fn(() => { this.paused = true; });
   load = vi.fn();
   removeAttribute = vi.fn();
-  addEventListener = vi.fn();
+  addEventListener = vi.fn((type: string, handler: () => void) => {
+    this.listeners.push([type, handler]);
+  });
 
   constructor(src: string) {
     this.src = src;
     AudioMock.instances.push(this);
+  }
+
+  /** Fire whatever the player wired to the end of this track. */
+  end(): void {
+    for (const [type, handler] of this.listeners) {
+      if (type === 'ended') handler();
+    }
   }
 }
 
@@ -51,17 +62,52 @@ describe('ambient tournament music', () => {
 
   it('ships five distinct looping cup identities at normalized background levels', async () => {
     const scenes = ['league_cup', 'super_cup', 'mainland_cup', 'southern_cup', 'eastern_cup'] as const;
-    expect(new Set(scenes.map(scene => AMBIENT_MUSIC_TRACKS[scene].source)).size).toBe(scenes.length);
+    expect(new Set(scenes.map(scene => AMBIENT_MUSIC_TRACKS[scene].sources[0])).size).toBe(scenes.length);
     for (const scene of scenes) {
       expect(AMBIENT_MUSIC_TRACKS[scene].loop).toBe(true);
       expect(AMBIENT_MUSIC_TRACKS[scene].gain).toBeGreaterThanOrEqual(0.3);
       expect(AMBIENT_MUSIC_TRACKS[scene].gain).toBeLessThanOrEqual(0.39);
-      expect(AMBIENT_MUSIC_TRACKS[scene].source).toContain(`${scene.replaceAll('_', '-')}-theme-v1`);
+      expect(AMBIENT_MUSIC_TRACKS[scene].sources[0]).toContain(`${scene.replaceAll('_', '-')}-theme-v1`);
     }
 
     const lease = startAmbientMusic('southern_cup', 'regional-page');
     expect(await lease.started).toBe(true);
     expect(AudioMock.instances[0].volume).toBeCloseTo(0.39);
+    lease.stop();
+  });
+
+  it('rotates the league bed through its pool instead of repeating one file', async () => {
+    const pool = AMBIENT_MUSIC_TRACKS.league_season.sources;
+    expect(pool).toHaveLength(3);
+    expect(AMBIENT_MUSIC_TRACKS.league_season.rotate).toBe(true);
+
+    const lease = startAmbientMusic('league_season', 'bed');
+    expect(await lease.started).toBe(true);
+    const first = AudioMock.instances[0];
+    expect(pool).toContain(first.src);
+    expect(first.loop).toBe(false);
+
+    first.end();
+    expect(AudioMock.instances).toHaveLength(2);
+    // The lease survives the handover: the viewer asked for a scene, not a file.
+    expect(AudioMock.instances[1].src).not.toBe(first.src);
+    expect(pool).toContain(AudioMock.instances[1].src);
+    lease.stop();
+  });
+
+  it('gives every ceremony page one statement that ends when it ends', async () => {
+    expect(CEREMONY_MUSIC_SCENES).toHaveLength(4);
+    for (const scene of CEREMONY_MUSIC_SCENES) {
+      const track = AMBIENT_MUSIC_TRACKS[scene];
+      expect(track.sources).toHaveLength(1);
+      expect(track.loop).toBe(false);
+      expect(track.rotate).toBe(false);
+    }
+
+    const lease = startAmbientMusic('season_closing', 'ceremony-page');
+    expect(await lease.started).toBe(true);
+    AudioMock.instances[0].end();
+    expect(AudioMock.instances).toHaveLength(1);
     lease.stop();
   });
 

@@ -146,6 +146,20 @@ export function dismissCeremony(): void {
   emit();
 }
 
+/**
+ * Close the annual: drop every page still waiting, including this one.
+ *
+ * The keys stay in the seen set, so nothing that was skipped comes back on the
+ * next unrelated state change. This is the way out for a viewer who lands on
+ * four pages at once and does not want to read any of them.
+ */
+export function dismissAllCeremonies(): void {
+  if (state.queue.length === 0) return;
+  state.queue = [];
+  state.revision++;
+  emit();
+}
+
 /** Drop the queue and forget every key. Used by tests and by a new game. */
 export function resetCeremonySession(): void {
   state.queue = [];

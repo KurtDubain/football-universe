@@ -17,10 +17,11 @@ import { getCurrentWindow } from '../../engine/season/world-selectors';
 import type { CeremonyHonour, CeremonyKind, CeremonyRequest, CeremonyTeam } from './ceremony-types';
 
 /**
- * Which ceremony wins when several are true at once.
+ * Which ceremony leads when several are true at once.
  *
  * A World Cup year opens with both a season draw and a tournament draw on the
- * table. Only one page turns: the rarer moment, not the louder one.
+ * table. The rarer moment leads — not the louder one — and the pages behind it
+ * wait their turn rather than being dropped.
  */
 export const CEREMONY_PRIORITY: readonly CeremonyKind[] = [
   'world_cup_closing',
@@ -473,7 +474,8 @@ function worldCupClosing(world: GameWorld): CeremonyRequest | null {
 /**
  * Every ceremony this world state has earned, rarest first.
  *
- * The caller plays one holding ceremony and lets the stamps follow it.
+ * The caller queues them in this order: the rarest page leads and the stamps
+ * follow it out.
  */
 export function deriveCeremonies(
   world: GameWorld,

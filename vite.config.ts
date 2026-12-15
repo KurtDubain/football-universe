@@ -118,11 +118,14 @@ export default defineConfig(({ mode }) => {
             },
           },
           {
-            urlPattern: /\/assets\/(?:world|league|super|mainland|southern|eastern)-cup-.*\.m4a$/,
+            // Every shipped track, not just the cup themes: the league bed and
+            // the ceremony cues are the ones a returning viewer hears most, and
+            // a name-shaped pattern is what kept them out of the cache.
+            urlPattern: /\/assets\/[^/]+\.m4a$/,
             handler: 'CacheFirst',
             options: {
               cacheName: 'football-' + target.edition + '-tournament-music',
-              expiration: { maxEntries: 8, maxAgeSeconds: 60 * 60 * 24 * 90 },
+              expiration: { maxEntries: 16, maxAgeSeconds: 60 * 60 * 24 * 90 },
             },
           },
           {

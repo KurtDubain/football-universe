@@ -1,5 +1,5 @@
 import { useLocation } from 'react-router-dom';
-import type { AmbientMusicScene } from '../feedback/ambient-music';
+import { CEREMONY_MUSIC_SCENES, type AmbientMusicScene } from '../feedback/ambient-music';
 import { unlockGameAudio } from '../feedback/game-feedback';
 import { isLeagueBedRoute } from '../feedback/league-music-context';
 import { TOURNAMENT_MUSIC_META, type TournamentMusicTone } from '../feedback/tournament-music-meta';
@@ -21,7 +21,9 @@ const TONE_CLASSES: Readonly<Record<TournamentMusicTone, string>> = {
   emerald: 'border-emerald-500/35 bg-emerald-950/55 text-emerald-100',
 };
 
-const OWNER_ROUTES: Readonly<Record<Exclude<AmbientMusicScene, 'league_season'>, string>> = {
+// Ceremony scenes have no route of their own: they exist only while a page of
+// the annual is on screen, so they are deliberately absent here.
+const OWNER_ROUTES: Readonly<Partial<Record<AmbientMusicScene, string>>> = {
   league_cup: '/cup/league_cup',
   super_cup: '/cup/super_cup',
   mainland_cup: '/cup/mainland_cup',
@@ -34,14 +36,19 @@ const OWNER_ROUTES: Readonly<Record<Exclude<AmbientMusicScene, 'league_season'>,
 
 function isOwnerRoute(scene: AmbientMusicScene, pathname: string): boolean {
   if (scene === 'league_season') return isLeagueBedRoute(pathname);
-  return pathname === OWNER_ROUTES[scene];
+  const route = OWNER_ROUTES[scene];
+  return route !== undefined && pathname === route;
+}
+
+function isCeremonyOverride(scene: AmbientMusicScene | null): boolean {
+  return scene !== null && CEREMONY_MUSIC_SCENES.includes(scene);
 }
 
 function playbackLabel(
   session: ReturnType<typeof useTournamentMusicSession>,
 ): string {
-  const { status, backgroundHeld, overrideActive, idlePaused } = session;
-  if (overrideActive) return '直播音乐接管';
+  const { status, backgroundHeld, overrideActive, idlePaused, effectiveScene } = session;
+  if (overrideActive) return isCeremonyOverride(effectiveScene) ? '典礼音乐' : '直播音乐接管';
   if (backgroundHeld) return '比赛期间暂歇';
   if (idlePaused) return '闲置暂歇';
   if (status === 'playing') return '正在播放';
@@ -60,6 +67,7 @@ export default function TournamentMusicNowPlaying() {
   const baseMeta = TOURNAMENT_MUSIC_META[session.scene];
   const effectiveMeta = session.effectiveScene ? TOURNAMENT_MUSIC_META[session.effectiveScene] : baseMeta;
   const statusLabel = playbackLabel(session);
+  const ceremonyOverride = isCeremonyOverride(session.effectiveScene);
   const retryable = session.status === 'blocked' || session.status === 'ended' || session.idlePaused;
   const shouldPause = session.desired && !retryable;
   const toggle = () => {
@@ -94,7 +102,9 @@ export default function TournamentMusicNowPlaying() {
           disabled={session.overrideActive}
           aria-label={shouldPause ? `暂停${baseMeta.label}` : `播放${baseMeta.label}`}
           aria-pressed={session.status === 'playing' && !session.backgroundHeld}
-          title={session.overrideActive ? '直播中请使用比赛声音控制' : shouldPause ? `暂停${baseMeta.label}` : `播放${baseMeta.label}`}
+          title={session.overrideActive
+            ? (ceremonyOverride ? '典礼音乐随页面结束' : '直播中请使用比赛声音控制')
+            : shouldPause ? `暂停${baseMeta.label}` : `播放${baseMeta.label}`}
           className="flex h-11 w-11 shrink-0 items-center justify-center text-current transition-colors hover:bg-white/10 disabled:cursor-default disabled:opacity-50"
         >
           <Icon name={shouldPause ? 'pause' : 'play'} size={16} />

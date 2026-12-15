@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { CompetitionMark, TrophyMark, type CompetitionIdentityKey } from '../FootballIdentity';
+import TeamBadge from '../TeamBadge';
 import type { CeremonyTiming } from './ceremony-motion';
 import type { CeremonyHonour, CeremonyRequest, CeremonyTeam } from './ceremony-types';
 import './ceremony.css';
@@ -9,7 +11,10 @@ interface CeremonyOverlayProps {
   timing: CeremonyTiming;
   /** Milliseconds until the page turns itself, or null when it waits. */
   dismissAfter: number | null;
+  /** How many ceremonies are waiting behind this one. */
+  queued: number;
   onDismiss: () => void;
+  onSkipAll: () => void;
 }
 
 /**
@@ -33,21 +38,69 @@ function lineStyle(index: number, timing: CeremonyTiming): CSSProperties {
   return { '--ceremony-delay': timing.lead + timing.stagger * index + 'ms' } as CSSProperties;
 }
 
-function TeamSwatch({ team }: { team: CeremonyTeam }) {
+/**
+ * The club's own crest, at the size the line around it can carry.
+ *
+ * Hidden from assistive technology on purpose: the name beside it is already
+ * the text, and thirty-two labelled crests in an entry list is noise rather
+ * than information.
+ */
+function Crest({ team, size = 18 }: { team: CeremonyTeam; size?: number }) {
   return (
-    <span
-      className="ceremony-swatch"
-      style={{ backgroundColor: team.color }}
-      aria-hidden="true"
-    />
+    <span className="ceremony-crest" aria-hidden="true">
+      <TeamBadge teamId={team.teamId} shortName={team.shortName} color={team.color} size={size} />
+    </span>
+  );
+}
+
+/** The trophy a cup name belongs to. A name this table does not know is the league's. */
+const TROPHY_KEYS: ReadonlyArray<readonly [string, CompetitionIdentityKey]> = [
+  ['联赛杯', 'league_cup'],
+  ['超级杯', 'super_cup'],
+  ['大陆', 'mainland_cup'],
+  ['南洲', 'southern_cup'],
+  ['东洲', 'eastern_cup'],
+  ['环球', 'world_cup'],
+  ['世界杯', 'world_cup'],
+];
+
+function trophyKeyFor(competitionName: string): CompetitionIdentityKey {
+  return TROPHY_KEYS.find(([needle]) => competitionName.includes(needle))?.[1] ?? 'league1';
+}
+
+/**
+ * The plate a champion is printed on: crest, trophy, then the name.
+ *
+ * The crest answers whose it is before the name is read, and the trophy answers
+ * what it was for. Both are drawn from the same identity module the rest of the
+ * product uses, so a page of the annual cannot disagree with the table it
+ * celebrates.
+ */
+function ChampionPlate({
+  team,
+  trophy,
+  children,
+}: {
+  team: CeremonyTeam | null;
+  trophy: CompetitionIdentityKey;
+  children: ReactNode;
+}) {
+  return (
+    <div className="ceremony-champion">
+      <span className="ceremony-champion-marks">
+        {team ? <Crest team={team} size={44} /> : null}
+        <TrophyMark type={trophy} size={30} />
+      </span>
+      {children}
+    </div>
   );
 }
 
 /**
  * An honours list.
  *
- * Label, winner, and the fact that won it. The colour plate belongs to the
- * club, so a reader can find their own side without reading the name.
+ * Label, winner, and the fact that won it. The crest belongs to the club, so a
+ * reader can find their own side without reading the name.
  */
 function HonourList({
   honours,
@@ -64,7 +117,7 @@ function HonourList({
         <li key={honour.label} style={lineStyle(offset + index, timing)}>
           <span className="ceremony-honour-label">{honour.label}</span>
           <span className="ceremony-honour-name">
-            {honour.team ? <TeamSwatch team={honour.team} /> : null}
+            {honour.team ? <Crest team={honour.team} size={16} /> : null}
             {honour.name}
           </span>
           <span className="ceremony-honour-detail">{honour.detail}</span>
@@ -113,10 +166,12 @@ function buildPages(request: CeremonyRequest, timing: CeremonyTiming): CeremonyP
         colophon: '赛季归档',
         body: (
           <>
-            <div className="ceremony-champion ceremony-line" style={lineStyle(0, timing)}>
-              <p className="ceremony-champion-name ceremony-foil">
-                {request.champion ? request.champion.name : '—'}
-              </p>
+            <div className="ceremony-line" style={lineStyle(0, timing)}>
+              <ChampionPlate team={request.champion} trophy="league1">
+                <p className="ceremony-champion-name ceremony-foil">
+                  {request.champion ? request.champion.name : '—'}
+                </p>
+              </ChampionPlate>
             </div>
             <p className="ceremony-line ceremony-line--lead" style={lineStyle(1, timing)}>
               {request.summary}
@@ -126,7 +181,7 @@ function buildPages(request: CeremonyRequest, timing: CeremonyTiming): CeremonyP
                 {request.podium.map((entry, index) => (
                   <li key={entry.team.teamId} style={lineStyle(2 + index, timing)}>
                     <span className="ceremony-rank">{index + 1}</span>
-                    <TeamSwatch team={entry.team} />
+                    <Crest team={entry.team} size={18} />
                     <span>{entry.team.name}</span>
                     <span className="ceremony-podium-points">{entry.points + ' 分'}</span>
                   </li>
@@ -166,12 +221,14 @@ function buildPages(request: CeremonyRequest, timing: CeremonyTiming): CeremonyP
         colophon: '冠军已定',
         body: (
           <>
-            <div className="ceremony-champion ceremony-line" style={lineStyle(0, timing)}>
-              <p className="ceremony-champion-name">{request.champion.name}</p>
-              <p className="ceremony-score">{request.score}</p>
-              {request.runnerUp ? (
-                <p className="ceremony-versus">{'对手 ' + request.runnerUp.name}</p>
-              ) : null}
+            <div className="ceremony-line" style={lineStyle(0, timing)}>
+              <ChampionPlate team={request.champion} trophy={trophyKeyFor(request.competitionName)}>
+                <p className="ceremony-champion-name">{request.champion.name}</p>
+                <p className="ceremony-score">{request.score}</p>
+                {request.runnerUp ? (
+                  <p className="ceremony-versus">{'对手 ' + request.runnerUp.name}</p>
+                ) : null}
+              </ChampionPlate>
             </div>
             <div className="ceremony-stamp" style={lineStyle(1, timing)}>
               <span className="ceremony-stamp-label">冠军</span>
@@ -192,13 +249,16 @@ function buildPages(request: CeremonyRequest, timing: CeremonyTiming): CeremonyP
         colophon: request.entrants.length + ' 队 · 全部中立场',
         body: (
           <>
-            <p className="ceremony-line ceremony-line--lead" style={lineStyle(0, timing)}>
-              {request.host ? '东道主 ' + request.host.name : '东道主待定'}
-            </p>
+            <div className="ceremony-line ceremony-opening" style={lineStyle(0, timing)}>
+              <CompetitionMark type="world_cup" size={40} title="环球冠军杯" />
+              <p className="ceremony-line--lead">
+                {request.host ? '东道主 ' + request.host.name : '东道主待定'}
+              </p>
+            </div>
             <ul className="ceremony-entrants ceremony-line" style={lineStyle(1, timing)}>
               {request.entrants.map(team => (
                 <li key={team.teamId}>
-                  <TeamSwatch team={team} />
+                  <Crest team={team} size={16} />
                   <span>{team.shortName}</span>
                 </li>
               ))}
@@ -214,9 +274,11 @@ function buildPages(request: CeremonyRequest, timing: CeremonyTiming): CeremonyP
         colophon: '奖杯归位',
         body: (
           <>
-            <div className="ceremony-champion ceremony-line" style={lineStyle(0, timing)}>
-              <p className="ceremony-champion-name ceremony-foil">{request.champion.name}</p>
-              <p className="ceremony-score">{request.finalScore}</p>
+            <div className="ceremony-line" style={lineStyle(0, timing)}>
+              <ChampionPlate team={request.champion} trophy="world_cup">
+                <p className="ceremony-champion-name ceremony-foil">{request.champion.name}</p>
+                <p className="ceremony-score">{request.finalScore}</p>
+              </ChampionPlate>
             </div>
             {request.honours.length > 0 ? (
               <ul className="ceremony-honours">
@@ -240,18 +302,22 @@ function buildPages(request: CeremonyRequest, timing: CeremonyTiming): CeremonyP
  * Holds still when the moment deserves a page turn, and passes on by itself
  * when it is only a stamp. Escape, the scrim and the corner button all turn the
  * page, so nothing here can trap a viewer: on the last page, turning it is what
- * closes the overlay.
+ * closes the overlay. When more than one page is on the desk the corner grows a
+ * second button that closes the whole stack at once.
  *
- * Everything this component needs at runtime arrives as a prop. That is what
- * keeps it a single lazy chunk: an import back into the initial graph would be
- * extracted as a shared chunk and spend a precache entry on a page most
- * sessions never load.
+ * Everything this component needs at runtime arrives as a prop, with one
+ * deliberate exception: the crest and trophy marks. Both are already shared
+ * chunks — eight route chunks import them — so a page of the annual adds an
+ * edge to chunks that exist and are already precached, rather than spending a
+ * new precache entry on a copy of its own.
  */
 export default function CeremonyOverlay({
   request,
   timing,
   dismissAfter,
+  queued,
   onDismiss,
+  onSkipAll,
 }: CeremonyOverlayProps) {
   const pages = buildPages(request, timing);
   const [pageIndex, setPageIndex] = useState(0);
@@ -259,6 +325,7 @@ export default function CeremonyOverlay({
 
   const page = pages[Math.min(pageIndex, pages.length - 1)];
   const isLast = pageIndex >= pages.length - 1;
+  const canSkipAll = pages.length > 1 || queued > 0;
 
   const turn = () => {
     if (isLast) {
@@ -293,6 +360,7 @@ export default function CeremonyOverlay({
       data-ceremony-kind={request.kind}
       data-ceremony-page={pageIndex + 1}
       data-ceremony-pages={pages.length}
+      data-ceremony-queued={queued}
       role="dialog"
       aria-modal="true"
       aria-label={page.title}
@@ -317,18 +385,35 @@ export default function CeremonyOverlay({
               {(pageIndex + 1) + ' / ' + pages.length}
             </span>
           ) : null}
+          {queued > 0 ? (
+            <span className="ceremony-queue" data-testid="ceremony-queue">
+              {'另有 ' + queued + ' 场待翻'}
+            </span>
+          ) : null}
           {page.colophon}
         </p>
       </article>
-      <button
-        ref={skipRef}
-        type="button"
-        className="ceremony-skip"
-        data-testid="ceremony-skip"
-        onClick={turn}
-      >
-        {isLast ? (dismissAfter === null ? '合上' : '跳过') : '翻页'}
-      </button>
+      <div className="ceremony-actions">
+        {canSkipAll ? (
+          <button
+            type="button"
+            className="ceremony-skip ceremony-skip--all"
+            data-testid="ceremony-skip-all"
+            onClick={onSkipAll}
+          >
+            全部跳过
+          </button>
+        ) : null}
+        <button
+          ref={skipRef}
+          type="button"
+          className="ceremony-skip"
+          data-testid="ceremony-skip"
+          onClick={turn}
+        >
+          {isLast ? (dismissAfter === null ? '合上' : '跳过') : '翻页'}
+        </button>
+      </div>
     </div>
   );
 }
