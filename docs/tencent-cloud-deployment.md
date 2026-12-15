@@ -1,5 +1,17 @@
 # 腾讯云部署与维护
 
+2026-12-16 00:28（北京时间）已更新**个人版**，应用版本 **4.83.0**，公开品牌为《下一季见：足球编年史》，继续开启 ICP 页脚。
+本次从干净的 `main/9716020` 构建（`PERSONAL_SITE_URL=https://football.dyp02.vip`、`ENABLE_ICP_FILING=true`、`VITE_ENABLE_AUDIT=false`、`VERCEL_GIT_COMMIT_SHA` 为完整提交号 `97160203b4cdee49ad6fe208cfec018faba8455e`），只更新 `football.dyp02.vip`；参赛版 `cup.dyp02.vip` 未构建、未上传、未切换，`current` 软链时间戳仍是 2026-09-25 19:25。
+本轮直接提交在 `main` 上（`9716020`，父提交 `3cda9aa`），先推送到 `origin/main`（`3cda9aa..9716020`）再构建发布，发布来源就是 `main` 的 HEAD；没有特性分支，也没有合并提交。
+这一版把赛事与赛季音乐从 9 首扩到 15 首（新增 4 段典礼曲与 2 段联赛床变体，原有 9 首 SHA-256 未变，合计 4,279,701 字节），联赛床改成三首曲池随机轮换，四个典礼页各带专属配乐（经音乐会话 override 借用，直播 hold 或手动暂停时不接管），典礼推导结果全部入队并新增「全部跳过」，冠军牌 / 领奖台 / 个人荣誉 / 参赛名单换上真队徽与奖杯标，PWA 运行时缓存改为匹配全部 `.m4a`（上限 8 → 16）。`SAVE_SCHEMA_VERSION` 保持 26，未新增或改名任何存档字段，不消耗模拟随机数。
+**门禁是在主仓 `main` 上重跑的**：`typecheck`（`tsc -b`）、`lint`（需加忽略项 `--ignore-pattern 'output/**' --ignore-pattern '.worktrees/**'`）、`test`（199 文件 / 1,749 测试）、`changelog:check`（v4.83.0，7 条，`CHANGELOG_BASE=3cda9aa`）、`docs:check`（v4.83.0，86,456 行 / 318 文件 / 199 测试文件）、`scripts:check`、`audio:check`（15 轨 / 4.08 MiB）、`BUILD_TARGET=personal editions:check`（`passed: true`，141 文件 / 325 模块）、`BUILD_TARGET=personal budgets:check`（`passed: true`，`violations: []`）。本轮未跑 `audit:player-performance`：改动只在声音与典礼界面，不碰模拟与评分。
+体积预算实测：entryJs 194,273 / 210,000（gzip 61,307 / 66,000）、initialJs 511,267 / 515,000（gzip 173,298 / 176,000，26 个块）、CSS 202,288 / 204,000（gzip 31,046 / 31,744）、PWA 预缓存 93 条 / 2,091,727 字节（上限 94 条 / 2,150,000）。
+切换后 `current` 指向 `v4.83.0-9716020-20261216`，`previous` 保留 `v4.82.0-5524d50-20261127` 供回滚。
+发布包 6,161,492 字节，SHA-256 `9f256e2c86addde8625b33e8855f8d1aa59f42550cc38e4fc90990508fae65d5`，上传前后本地与服务器各复算一次一致；服务器 141 个文件逐个复算与本地清单零差异（比对时两端都须 `LC_ALL=C sort`，否则 macOS 的 BSD sort 与 GNU sort 会给出假的 diff）。
+线上核验：`/healthz` 返回 `football-personal-ok`，`/version.json` 读 4.83.0 且 buildId 为 `personal:personal-v1:personal:97160203b4cdee49ad6fe208cfec018faba8455e`，`index.html` last-modified 为 2026-12-15 16:28:18 GMT（= 北京时间 12-16 00:28:18，与切换时刻对应）且与本地构建哈希一致（`d2c80d7b…`），HTTP→HTTPS 301、`/settings` 200、`sw.js` 200、缺失资产 404、`.vite/manifest.json` 404 均正常，`index.html` 引用的 27 个资产从线上下载复算零不一致且全部 200；6 首新音频与典礼懒加载 chunk（`CeremonyOverlay-*.js` / `*.css`）单独取回复算也全部 200 且与本地一致；`releases` 23 个。
+发布脚本切换前 `nginx -t` 通过；Nginx 未重启（master 启动时间仍是 2023-08-26 22:10:03，worker 启动时间 2026-10-01 11:24:50，均早于本次切换），磁盘可用 21 GB。发布前资源记录：`/www/backups/football-deploy/20261216-002819-140653-activate-personal`。私有上传目录：`/www/server/football-deploy/incoming/v4.83.0-9716020-20261216/`。
+本轮没有做生产包浏览器试玩，也没有听音频：典礼页面与「全部跳过」只在 5198 端口的独立 dev origin 上看过（未碰玩家存档），音频证据只有时长、体积、RMS 与峰值；直播 hold 与手动暂停两个守卫只有单元测试。
+同机其他站未受影响：参赛版 `current` 仍指向 `v4.61.11-09a5984-20260925`（时间戳 2026-09-25 19:25），`/version.json` 仍读 4.61.11、`/healthz` 仍返回 `football-contest-ok`。没有修改 Nginx 配置、DNS、证书、续签任务、博客或 Vercel。
 2026-11-27 10:30（北京时间）已更新**个人版**，应用版本 **4.82.0**，公开品牌为《下一季见：足球编年史》，继续开启 ICP 页脚。
 本次从干净的 `main/5524d50` 构建（`PERSONAL_SITE_URL=https://football.dyp02.vip`、`ENABLE_ICP_FILING=true`、`VITE_ENABLE_AUDIT=false`、`VERCEL_GIT_COMMIT_SHA` 为完整提交号），只更新 `football.dyp02.vip`；参赛版 `cup.dyp02.vip` 未构建、未上传、未切换，`current` 软链时间戳仍是 2026-09-25 19:25。
 **本轮是快进合并，不是 `--no-ff`**：`main` 原本就是 `feat/tail-calibration` 的祖先，2 个提交（`b20168e` 实现 + `5524d50` 表述修正）零冲突直接快进，历史保持线性，没有产生合并提交。源码先合并并推送到 `origin/main`（`4e5e7d3..5524d50`）再构建发布，发布来源就是 `main` 的 HEAD。特性分支 `feat/tail-calibration` 本轮未推送到远端。
