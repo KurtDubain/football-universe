@@ -96,7 +96,7 @@ export function clapBeats(seed: number, beats: number, density: number): number[
 }
 
 /** A two-pole bandpass, in place. Gives a clap its edge instead of its static. */
-function bandpass(data: Float32Array, rate: number, frequency: number, q: number): void {
+export function bandpass(data: Float32Array, rate: number, frequency: number, q: number): void {
   const omega = (2 * Math.PI * frequency) / rate;
   const alpha = Math.sin(omega) / (2 * q);
   const cos = Math.cos(omega);
@@ -119,7 +119,7 @@ function bandpass(data: Float32Array, rate: number, frequency: number, q: number
 }
 
 /** A two-pole lowpass, in place. What turns voices into a distant wash. */
-function lowpass(data: Float32Array, rate: number, frequency: number, q: number): void {
+export function lowpass(data: Float32Array, rate: number, frequency: number, q: number): void {
   const omega = (2 * Math.PI * frequency) / rate;
   const alpha = Math.sin(omega) / (2 * q);
   const cos = Math.cos(omega);

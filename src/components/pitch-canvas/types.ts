@@ -79,7 +79,21 @@ export function getFormationSlots(formation: CoachFormation = '4-3-3'): Formatio
   return FORMATION_LAYOUTS[formation] ?? FORMATION_LAYOUTS['4-3-3'];
 }
 
-/** Presentation-only posture derived from the frozen authoritative approach. */
+/**
+ * Presentation-only posture derived from the frozen authoritative approach.
+ *
+ * The amplitudes are set by what a viewer can tell apart, not by what sounds
+ * reasonable in isolation. Measured through the tactical camera on the 520-unit
+ * drawing space, the previous values put a pressing midfield line 3.3 player
+ * heights ahead of a low block's and 3.3 wider — a difference a test can see
+ * and a viewer cannot, because one match only ever shows one of the two
+ * shapes. A press now stands 4.9 player heights higher and 4.9 wider than a
+ * low block: 10.5 m and 12 m, inside the range real teams occupy, and far
+ * enough apart that the shape reads before the approach's name does.
+ *
+ * `broadcast-legibility.test.ts` holds both numbers, so a future edit that
+ * quietly narrows the gap fails a test instead of a playtest.
+ */
 export function getTacticalFormationSlots(
   formation: CoachFormation = '4-3-3',
   approach: MatchApproach = 'balanced',
@@ -89,16 +103,16 @@ export function getTacticalFormationSlots(
   return base.map(slot => {
     if (slot.role === 'GK') return slot;
     const depth = approach === 'pressing'
-      ? slot.role === 'FW' ? 0.026 : slot.role === 'MF' ? 0.03 : 0.018
+      ? slot.role === 'FW' ? 0.04 : slot.role === 'MF' ? 0.046 : 0.026
       : approach === 'control'
         ? slot.role === 'MF' ? 0.022 : 0.008
         : approach === 'counter'
           ? slot.role === 'FW' ? 0.012 : slot.role === 'MF' ? -0.024 : -0.016
-          : slot.role === 'FW' ? -0.014 : slot.role === 'MF' ? -0.036 : -0.028;
+          : slot.role === 'FW' ? -0.02 : slot.role === 'MF' ? -0.054 : -0.042;
     const widthScale = approach === 'pressing'
-      ? 1.04
+      ? 1.08
       : approach === 'low_block'
-        ? 0.88
+        ? 0.84
         : approach === 'counter'
           ? 0.94
           : 0.98;

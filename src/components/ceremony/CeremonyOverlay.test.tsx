@@ -4,7 +4,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ceremonySettle, ceremonyTiming } from './ceremony-motion';
-import type { CeremonyRequest } from './ceremony-types';
+import type { CeremonyRequest, SeasonClosingCeremony } from './ceremony-types';
 import CeremonyOverlay from './CeremonyOverlay';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -26,7 +26,7 @@ function stamp(): CeremonyRequest {
   };
 }
 
-function closing(): CeremonyRequest {
+function closing(): SeasonClosingCeremony {
   return {
     kind: 'season_closing',
     seasonNumber: 7,
@@ -72,11 +72,16 @@ const skipAll = () => document.querySelector('[data-testid="ceremony-skip-all"]'
 const folio = () => document.querySelector('[data-testid="ceremony-folio"]')?.textContent;
 const queue = () => document.querySelector('[data-testid="ceremony-queue"]')?.textContent;
 
-function render(request: CeremonyRequest, onDismiss = vi.fn(), dismissAfter: number | null = null) {
+function render(
+  request: CeremonyRequest,
+  onDismiss = vi.fn(),
+  dismissAfter: number | null = null,
+  reducedMotion = false,
+) {
   act(() => root.render(
     <CeremonyOverlay
       request={request}
-      timing={ceremonyTiming(request.kind, false)}
+      timing={ceremonyTiming(request.kind, reducedMotion)}
       dismissAfter={dismissAfter}
       queued={0}
       onDismiss={onDismiss}
@@ -218,5 +223,60 @@ describe('CeremonyOverlay', () => {
   it('offers a way out once a ceremony itself turns more than one page', () => {
     render(closing());
     expect(skipAll()).not.toBeNull();
+  });
+
+  it('crowns the champion before the rest of the page sets', () => {
+    render(closing());
+    const timing = ceremonyTiming('season_closing', false);
+
+    expect(document.querySelector('.ceremony-champion--coronation')).not.toBeNull();
+    expect(document.querySelector('.ceremony-champion-name--coronation')).not.toBeNull();
+
+    const plate = document.querySelector('.ceremony-champion')?.parentElement as HTMLElement;
+    const summary = document.querySelector('.ceremony-line--lead') as HTMLElement;
+    const podium = document.querySelector('.ceremony-podium li') as HTMLElement;
+
+    expect(plate.style.getPropertyValue('--ceremony-delay')).toBe(timing.lead + 'ms');
+    expect(summary.style.getPropertyValue('--ceremony-delay'))
+      .toBe(timing.lead + timing.stagger + timing.coronation + 'ms');
+    expect(podium.style.getPropertyValue('--ceremony-delay'))
+      .toBe(timing.lead + timing.stagger * 2 + timing.coronation + 'ms');
+  });
+
+  it('prints the coronation plate larger than an ordinary one', () => {
+    render(closing());
+    const coronation = document.querySelector('.ceremony-champion--coronation') as HTMLElement;
+    const marks = coronation.querySelectorAll('.ceremony-champion-marks svg');
+    expect(marks).toHaveLength(2);
+    // The crest is the larger of the two marks, and a coronation sets it at 64.
+    const sizes = [...marks].map(mark => Number(mark.getAttribute('width')));
+    expect(Math.max(...sizes)).toBe(64);
+  });
+
+  it('sets a stamp straight through, because a stamp is a beat', () => {
+    render(stamp());
+    expect(document.querySelector('.ceremony-champion--coronation')).toBeNull();
+    expect(document.querySelector('.ceremony-champion-name--coronation')).toBeNull();
+  });
+
+  it('does not hold a page that has no champion to crown', () => {
+    const timing = ceremonyTiming('season_closing', false);
+    render({ ...closing(), champion: null });
+
+    expect(document.querySelector('.ceremony-champion--coronation')).toBeNull();
+    const summary = document.querySelector('.ceremony-line--lead') as HTMLElement;
+    expect(summary.style.getPropertyValue('--ceremony-delay'))
+      .toBe(timing.lead + timing.stagger + 'ms');
+  });
+
+  it('prints the same plate under reduced motion and only drops the hold', () => {
+    render(closing(), vi.fn(), null, true);
+
+    // A plate's size is layout, so a viewer who asked for less motion still
+    // gets the coronation plate — already at rest, with nothing to follow.
+    expect(document.querySelector('.ceremony-champion--coronation')).not.toBeNull();
+    expect(document.querySelector('.ceremony-champion-name--coronation')).not.toBeNull();
+    const summary = document.querySelector('.ceremony-line--lead') as HTMLElement;
+    expect(summary.style.getPropertyValue('--ceremony-delay')).toBe('0ms');
   });
 });

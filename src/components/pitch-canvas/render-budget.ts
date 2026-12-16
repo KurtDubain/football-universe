@@ -83,6 +83,32 @@ export function visualScaleForQuality(quality: RenderQuality): VisualScale {
   };
 }
 
+/**
+ * Share of the remaining gap a marker scale closes per 60 fps frame.
+ *
+ * A tier change used to snap: players jumped 11.5% and the ball 14.8% between
+ * two frames, which reads as a rendering glitch rather than a quality change.
+ */
+export const VISUAL_SCALE_EASE = 0.06;
+
+/**
+ * One frame of easing toward a target scale, at that frame's own tempo.
+ *
+ * `frameScale` is how much of a 60 fps match-tempo step the frame is worth, so
+ * a machine that has just dropped to the 30 fps cadence still settles in the
+ * same wall-clock time rather than taking twice as long exactly when it can
+ * least afford to. Exported so a test can state the per-frame step instead of
+ * trusting the caller to keep easing.
+ */
+export function easeVisualScale(current: number, target: number, frameScale = 1): number {
+  if (!Number.isFinite(current)) return target;
+  if (!Number.isFinite(target)) return current;
+  // A frame worth no match tempo moves nothing; a broken one still animates
+  // rather than freezing the markers at whatever size they happened to be.
+  const step = Number.isFinite(frameScale) ? Math.max(0, frameScale) : 1;
+  return current + (target - current) * (1 - Math.pow(1 - VISUAL_SCALE_EASE, step));
+}
+
 export function shouldDegradeRenderBudget(pressure: FramePressure): boolean {
   if (pressure.renderedFrames < DEGRADE_WARMUP_FRAMES) return false;
   return pressure.consecutiveSlowFrames >= DEGRADE_SLOW_STREAK

@@ -34,8 +34,10 @@ function pad(value: number): string {
   return String(value).padStart(2, '0');
 }
 
-function lineStyle(index: number, timing: CeremonyTiming): CSSProperties {
-  return { '--ceremony-delay': timing.lead + timing.stagger * index + 'ms' } as CSSProperties;
+function lineStyle(index: number, timing: CeremonyTiming, hold = 0): CSSProperties {
+  return {
+    '--ceremony-delay': timing.lead + timing.stagger * index + hold + 'ms',
+  } as CSSProperties;
 }
 
 /**
@@ -75,21 +77,28 @@ function trophyKeyFor(competitionName: string): CompetitionIdentityKey {
  * what it was for. Both are drawn from the same identity module the rest of the
  * product uses, so a page of the annual cannot disagree with the table it
  * celebrates.
+ *
+ * `coronation` is the one moment on a page that is not a line: the plate is
+ * printed larger, the name is set wide and pulled into register, and the rest
+ * of the page waits for it. Nothing about it is a burst — it is a plate being
+ * held up before the page fills in around it.
  */
 function ChampionPlate({
   team,
   trophy,
+  coronation = false,
   children,
 }: {
   team: CeremonyTeam | null;
   trophy: CompetitionIdentityKey;
+  coronation?: boolean;
   children: ReactNode;
 }) {
   return (
-    <div className="ceremony-champion">
+    <div className={coronation ? 'ceremony-champion ceremony-champion--coronation' : 'ceremony-champion'}>
       <span className="ceremony-champion-marks">
-        {team ? <Crest team={team} size={44} /> : null}
-        <TrophyMark type={trophy} size={30} />
+        {team ? <Crest team={team} size={coronation ? 64 : 44} /> : null}
+        <TrophyMark type={trophy} size={coronation ? 42 : 30} />
       </span>
       {children}
     </div>
@@ -160,6 +169,12 @@ function buildPages(request: CeremonyRequest, timing: CeremonyTiming): CeremonyP
 
     case 'season_closing': {
       const eyebrow = 'SEASON ' + pad(request.seasonNumber);
+      // A page that has a champion prints the coronation plate whatever the
+      // viewer's motion preference: the size of a plate is layout, not
+      // movement. Only the hold is movement, and it is the timing that carries
+      // it — which is why a reduced-motion page sets straight through.
+      const crowned = request.champion !== null;
+      const hold = crowned ? timing.coronation : 0;
       const pages: CeremonyPage[] = [{
         eyebrow,
         title: '第 ' + request.seasonNumber + ' 赛季 · 封盘',
@@ -167,19 +182,23 @@ function buildPages(request: CeremonyRequest, timing: CeremonyTiming): CeremonyP
         body: (
           <>
             <div className="ceremony-line" style={lineStyle(0, timing)}>
-              <ChampionPlate team={request.champion} trophy="league1">
-                <p className="ceremony-champion-name ceremony-foil">
+              <ChampionPlate team={request.champion} trophy="league1" coronation={crowned}>
+                <p
+                  className={crowned
+                    ? 'ceremony-champion-name ceremony-foil ceremony-champion-name--coronation'
+                    : 'ceremony-champion-name ceremony-foil'}
+                >
                   {request.champion ? request.champion.name : '—'}
                 </p>
               </ChampionPlate>
             </div>
-            <p className="ceremony-line ceremony-line--lead" style={lineStyle(1, timing)}>
+            <p className="ceremony-line ceremony-line--lead" style={lineStyle(1, timing, hold)}>
               {request.summary}
             </p>
             {request.podium.length > 0 ? (
               <ol className="ceremony-podium">
                 {request.podium.map((entry, index) => (
-                  <li key={entry.team.teamId} style={lineStyle(2 + index, timing)}>
+                  <li key={entry.team.teamId} style={lineStyle(2 + index, timing, hold)}>
                     <span className="ceremony-rank">{index + 1}</span>
                     <Crest team={entry.team} size={18} />
                     <span>{entry.team.name}</span>
@@ -275,15 +294,17 @@ function buildPages(request: CeremonyRequest, timing: CeremonyTiming): CeremonyP
         body: (
           <>
             <div className="ceremony-line" style={lineStyle(0, timing)}>
-              <ChampionPlate team={request.champion} trophy="world_cup">
-                <p className="ceremony-champion-name ceremony-foil">{request.champion.name}</p>
+              <ChampionPlate team={request.champion} trophy="world_cup" coronation>
+                <p className="ceremony-champion-name ceremony-foil ceremony-champion-name--coronation">
+                  {request.champion.name}
+                </p>
                 <p className="ceremony-score">{request.finalScore}</p>
               </ChampionPlate>
             </div>
             {request.honours.length > 0 ? (
               <ul className="ceremony-honours">
                 {request.honours.map((honour, index) => (
-                  <li key={honour.label} style={lineStyle(1 + index, timing)}>
+                  <li key={honour.label} style={lineStyle(1 + index, timing, timing.coronation)}>
                     <span>{honour.label}</span>
                     <span>{honour.name}</span>
                   </li>

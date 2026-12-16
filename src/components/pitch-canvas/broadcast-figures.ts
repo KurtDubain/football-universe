@@ -45,8 +45,8 @@ export const FIGURE_EXAGGERATION = 1.16;
  * then floored and capped so it never becomes a balloon on the tight camera.
  */
 export const BALL_EXAGGERATION = 4.2;
-const MIN_BALL_RADIUS = 1.9;
-const MAX_BALL_RADIUS = 7;
+export const MIN_BALL_RADIUS = 1.9;
+export const MAX_BALL_RADIUS = 7;
 
 const SKIN_TONES = ['#e9b88f', '#c98a5f', '#8d5a37', '#f2cda6', '#a9713f', '#6f4527'];
 const HAIR_TONES = ['#17110d', '#2f2118', '#4a3423', '#0d0b0a', '#6b4a2a', '#8a6a3f'];

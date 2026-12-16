@@ -301,8 +301,13 @@ export function decayBallLiftCarry(carry: number): { applied: number; remaining:
   return { applied: carry, remaining: carry * LIFT_CARRY_DECAY };
 }
 
-/** Peak lift of a struck ball, in drawing units, at an arc of 1. */
-const ARC_LIFT_SCALE = 22;
+/**
+ * Peak lift of a struck ball, in drawing units, at an arc of 1.
+ *
+ * Exported so a legibility test can measure the height a viewer actually sees
+ * instead of re-deriving it from a copy of this number.
+ */
+export const ARC_LIFT_SCALE = 22;
 
 /** Where through the flight a lofted ball first touches down. */
 const BALL_BOUNCE_AT = 0.76;

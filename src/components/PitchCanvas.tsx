@@ -73,6 +73,7 @@ import {
 } from './pitch-canvas/types';
 import {
   degradeRenderBudget,
+  easeVisualScale,
   frameTempoScale,
   restoreRenderBudget,
   selectRenderBudget,
@@ -727,7 +728,6 @@ function PitchCanvas(props: Props) {
     let degradeCycles = 0;
     // Eased instead of snapped: a tier change used to resize every marker
     // between two frames, which reads as a glitch rather than a quality change.
-    const VISUAL_SCALE_EASE = 0.06;
     const initialVisualScale = visualScaleForQuality(renderBudget.quality);
     let visualPlayerScale = initialVisualScale.player;
     let visualBallScale = initialVisualScale.ball;
@@ -2125,9 +2125,8 @@ function PitchCanvas(props: Props) {
       // tier change on a machine that had just dropped to the 30fps cadence
       // took twice the wall-clock time to settle — the quality change was
       // stretched out exactly when the machine was least able to hide it.
-      const scaleEase = 1 - Math.pow(1 - VISUAL_SCALE_EASE, frameScale);
-      visualPlayerScale += (targetVisualScale.player - visualPlayerScale) * scaleEase;
-      visualBallScale += (targetVisualScale.ball - visualBallScale) * scaleEase;
+      visualPlayerScale = easeVisualScale(visualPlayerScale, targetVisualScale.player, frameScale);
+      visualBallScale = easeVisualScale(visualBallScale, targetVisualScale.ball, frameScale);
       const playerVisualScale = visualPlayerScale;
       const ballVisualScale = visualBallScale;
       // Everything that stands on the pitch goes into one list and is drawn

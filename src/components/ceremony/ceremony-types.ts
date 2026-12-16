@@ -19,15 +19,16 @@ export type CeremonyKind =
  * How long each ceremony runs, in milliseconds.
  *
  * One ladder, in the order the moments matter: a stamp is a beat, a page turn
- * is a breath, a World Cup is the only thing in the product allowed to take
- * three and a half seconds.
+ * is a breath, and the two closings are the only pages in the product allowed
+ * to take four seconds — they hold their champion plate before the rest of
+ * the page sets, and that hold is counted here.
  */
 export const CEREMONY_DURATION: Readonly<Record<CeremonyKind, number>> = {
   cup_stamp: 1400,
   season_opening: 2200,
-  season_closing: 2800,
+  season_closing: 3000,
   world_cup_opening: 3600,
-  world_cup_closing: 3600,
+  world_cup_closing: 4000,
 };
 
 /**

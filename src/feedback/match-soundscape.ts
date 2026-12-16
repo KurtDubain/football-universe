@@ -13,6 +13,13 @@ import {
   getChantBuffers,
   type ChantLayerKey,
 } from './crowd-chant';
+import {
+  crowdReactionForEvent,
+  getReactionBuffer,
+  REACTION_KEYS,
+  REACTION_PLAYBACK_GAIN,
+  type CrowdReaction,
+} from './crowd-reaction';
 import type { SoundProfile } from './preferences';
 
 export type MatchSoundCue =
@@ -106,6 +113,7 @@ function seededNoise(seed: number): () => number {
 function reportSoundscape(detail: {
   type: 'start' | 'event' | 'stage' | 'stop';
   cue?: string;
+  reaction?: string;
   moment?: MatchPresentationCue['moment'];
   presentationId?: string;
 }): void {
@@ -350,6 +358,31 @@ function scheduleKickContact(
   scheduleOscillator(context, destination, 96, offset, 0.075, 0.018 * strength, 'sine', 62);
 }
 
+/**
+ * One reaction buffer, played as it was built.
+ *
+ * The swell and the fade are baked into the buffer, so there is no envelope
+ * to schedule here and nothing left running when it ends.
+ */
+function scheduleReaction(
+  context: AudioContext,
+  destination: AudioNode,
+  buffer: AudioBuffer,
+  volume: number,
+  offset: number,
+): void {
+  const source = context.createBufferSource();
+  const gain = context.createGain();
+  source.buffer = buffer;
+  gain.gain.value = volume;
+  source.connect(gain).connect(destination);
+  source.start(context.currentTime + offset);
+  source.addEventListener('ended', () => {
+    source.disconnect();
+    gain.disconnect();
+  }, { once: true });
+}
+
 class BrowserMatchSoundscape implements MatchSoundscape {
   private context: AudioContext | null = null;
   private master: GainNode | null = null;
@@ -468,6 +501,11 @@ class BrowserMatchSoundscape implements MatchSoundscape {
     this.chantGain = chantGain;
     this.chantLayers = chantLayers;
 
+    // The reactions are built here rather than on the first card. Building a
+    // boo is a few milliseconds of synthesis, and a match is exactly the
+    // wrong place to spend those: the first yellow card would drop a frame.
+    for (const key of REACTION_KEYS) getReactionBuffer(context, this.seed, key);
+
     this.context = context;
     this.master = master;
     this.crowdGain = crowdGain;
@@ -539,6 +577,50 @@ class BrowserMatchSoundscape implements MatchSoundscape {
     panner.connect(destination);
     this.panners.set(key, panner);
     return panner;
+  }
+
+  /**
+   * The stand's answer to an event.
+   *
+   * A reaction is a recognisable sound — a boo, a groan, applause — and it
+   * comes from the end that is doing it, which is not always the end that
+   * had the ball: the home end applauds its own keeper for stopping a shot
+   * the visitors took. Events the crowd has nothing to add to keep the
+   * generic swell they always had.
+   */
+  private playCrowdReaction(
+    reaction: CrowdReaction | null,
+    fallback: {
+      output: AudioNode;
+      volume: number;
+      duration: number;
+      frequency: number;
+      offset: number;
+    },
+  ): void {
+    if (!this.context || !this.eventNoise) return;
+    if (!reaction) {
+      scheduleNoiseBurst(
+        this.context,
+        fallback.output,
+        this.eventNoise,
+        fallback.volume,
+        fallback.duration,
+        fallback.frequency,
+        fallback.offset,
+      );
+      return;
+    }
+    const pan = reaction.side === 'home' ? 0.12 : reaction.side === 'away' ? -0.12 : 0;
+    const output = this.pannedOutput('crowd', pan);
+    if (!output) return;
+    scheduleReaction(
+      this.context,
+      output,
+      getReactionBuffer(this.context, this.seed, reaction.key),
+      reaction.level * REACTION_PLAYBACK_GAIN,
+      fallback.offset,
+    );
   }
 
   /**
@@ -644,9 +726,15 @@ class BrowserMatchSoundscape implements MatchSoundscape {
     const crowdOutput = this.pannedOutput('crowd', attackingHome ? 0.12 : -0.12);
     if (!actionOutput || !crowdOutput) return;
 
+    const reaction = crowdReactionForEvent(
+      event,
+      this.options.result.homeTeamId,
+      Boolean(this.options.result.isNeutralVenue),
+    );
     reportSoundscape({
       type: 'event',
       cue,
+      reaction: reaction?.key,
       moment: presentation?.moment,
       presentationId: presentation?.id,
     });
@@ -663,7 +751,9 @@ class BrowserMatchSoundscape implements MatchSoundscape {
     if (cue === 'woodwork') {
       if (includeContact) scheduleKickContact(context, actionOutput, noise, 0, 1.05);
       scheduleOscillator(context, actionOutput, 1480, 0.02, 0.1, 0.052, 'triangle', 890);
-      scheduleNoiseBurst(context, crowdOutput, noise, 0.072, 0.62, 760, 0.04);
+      this.playCrowdReaction(reaction, {
+        output: crowdOutput, volume: 0.072, duration: 0.62, frequency: 760, offset: 0.04,
+      });
       return;
     }
     if (cue === 'save' || cue === 'block') {
@@ -679,35 +769,45 @@ class BrowserMatchSoundscape implements MatchSoundscape {
         'sine',
         routineSave ? 108 : 68,
       );
-      scheduleNoiseBurst(
-        context,
-        crowdOutput,
-        noise,
-        routineSave ? 0.04 : cue === 'save' ? 0.082 : 0.068,
-        routineSave ? 0.42 : 0.72,
-        routineSave ? 1050 : 820,
-        0.02,
-      );
+      this.playCrowdReaction(reaction, {
+        output: crowdOutput,
+        volume: routineSave ? 0.04 : cue === 'save' ? 0.082 : 0.068,
+        duration: routineSave ? 0.42 : 0.72,
+        frequency: routineSave ? 1050 : 820,
+        offset: 0.02,
+      });
       return;
     }
     if (cue === 'miss') {
       if (includeContact) scheduleKickContact(context, actionOutput, noise);
       scheduleOscillator(context, actionOutput, 118, 0.02, 0.1, 0.025, 'sine', 78);
-      scheduleNoiseBurst(context, crowdOutput, noise, 0.064, 0.58, 680, 0.03);
+      this.playCrowdReaction(reaction, {
+        output: crowdOutput, volume: 0.064, duration: 0.58, frequency: 680, offset: 0.03,
+      });
       return;
     }
     if (cue === 'card' || cue === 'red_card') {
       scheduleWhistle(context, actionOutput);
-      scheduleNoiseBurst(context, crowdOutput, noise, cue === 'red_card' ? 0.075 : 0.04, 0.72, 620, 0.12);
+      this.playCrowdReaction(reaction, {
+        output: crowdOutput,
+        volume: cue === 'red_card' ? 0.075 : 0.04,
+        duration: 0.72,
+        frequency: 620,
+        offset: 0.12,
+      });
       return;
     }
     if (cue === 'substitution') {
-      scheduleNoiseBurst(context, crowdOutput, noise, 0.032, 0.48, 1320);
+      this.playCrowdReaction(reaction, {
+        output: crowdOutput, volume: 0.032, duration: 0.48, frequency: 1320, offset: 0,
+      });
       return;
     }
     if (cue === 'corner') {
       if (includeContact) scheduleKickContact(context, actionOutput, noise, 0.02, 0.9);
-      scheduleNoiseBurst(context, crowdOutput, noise, 0.034, 0.58, 980, 0.05);
+      this.playCrowdReaction(reaction, {
+        output: crowdOutput, volume: 0.034, duration: 0.58, frequency: 980, offset: 0.05,
+      });
       return;
     }
     if (cue === 'free_kick') {
@@ -715,7 +815,9 @@ class BrowserMatchSoundscape implements MatchSoundscape {
         scheduleWhistle(context, actionOutput, 0.02);
         scheduleKickContact(context, actionOutput, noise, 0.2, 1.05);
       }
-      scheduleNoiseBurst(context, crowdOutput, noise, 0.036, 0.62, 900, 0.1);
+      this.playCrowdReaction(reaction, {
+        output: crowdOutput, volume: 0.036, duration: 0.62, frequency: 900, offset: 0.1,
+      });
     }
   }
 
