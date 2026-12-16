@@ -1,5 +1,18 @@
 # 腾讯云部署与维护
 
+2026-12-17 03:37（北京时间）已更新**个人版**，应用版本 **4.86.0**，公开品牌为《下一季见：足球编年史》，继续开启 ICP 页脚。
+本次从干净的 `main/7e08ffb` 构建（`PERSONAL_SITE_URL=https://football.dyp02.vip`、`ENABLE_ICP_FILING=true`、`VITE_ENABLE_AUDIT=false`、`VERCEL_GIT_COMMIT_SHA` 为完整提交号 `7e08ffb62aace94e61bb6214bc1e4eb38f5d3b9f`），只更新 `football.dyp02.vip`；参赛版 `cup.dyp02.vip` 未构建、未上传、未切换，`current` 软链时间戳仍是 2026-09-25 19:25。
+本轮直接提交在 `main` 上（`7e08ffb`，父提交 `dd1455a`），先推送到 `origin/main`（`dd1455a..7e08ffb`）再构建发布，发布来源就是 `main` 的 HEAD；没有特性分支，也没有合并提交。
+这一版把点球大战两脚之间的事情做完：只要没有点球在踢就不再加载公开比赛续接（连带没有传球声），画面只画主罚与门将——结果与庆祝期用刚踢完那一脚，等待期用下一脚，并把两人摆在下一脚将要摆的位置、球放回点球点；等待期氛围降到 0.45，人群爆发仍留给踢球那一刻（点球期间声床被钉死 0.9，只有 `danger` 跨 0.72 才触发）。新增 `src/components/pitch-canvas/shootout-camera.ts`（`nextShootoutKick` / `shootoutHoldFor`）与 8 项单测；点球间隙镜头改从比赛数据取下一脚，同一镜头换端改硬切，结果与庆祝期留在刚踢完那一端。另有换人牌从名单读两行名字（`beat-label.ts`）、助攻沿用所属进球的高光并显示助攻人、重新开球补哨声、点球是否中柱以 `shootout.outcome` 为准、声床按主客分边（主 1 / 客 0.46 / 中立 0.72）并随主队领先略响、调试快照改按需构建、画面循环不再每帧查询 `prefers-reduced-motion`、看台辉光 12 → 1 个渐变；音乐侧世界杯主题随赛程三段递进（决赛曲改循环）、杯赛页进行中自动起播并在被拦截时于首次手势后重试、联赛床扩到 13 条路由 + 4 个详情前缀。`SAVE_SCHEMA_VERSION` 保持 26，未新增或改名任何存档字段，不消耗模拟随机数。
+**门禁是在主仓 `main` 上重跑的**：`typecheck`（`tsc -b`）、`lint`（需加忽略项 `--ignore-pattern 'output/**' --ignore-pattern '.worktrees/**'`，0 问题）、`test`（214 文件 / 1,934 测试全过）、`changelog:check`（v4.86.0，12 条，`CHANGELOG_BASE=dd1455a`）、`docs:check`（v4.86.0，89,567 行 / 330 文件 / 214 测试文件）、`scripts:check`、`audio:check`（15 轨 / 4.08 MiB）、`BUILD_TARGET=personal editions:check`（`passed: true`，142 文件 / 337 模块）、`BUILD_TARGET=personal budgets:check`（在本次正式构建产物上重跑，`passed: true`，`violations: []`）。本轮未跑 `audit:player-performance`：改动只在画面、声音与音乐，不碰模拟与评分。
+体积预算实测：entryJs 194,319 / 210,000（gzip 61,315 / 66,000）、initialJs 511,478 / 515,000（gzip 173,333 / 176,000）、CSS 202,751 / 204,000（gzip 31,120 / 31,744）、PWA 预缓存 **94 条 / 2,113,997 字节**（上限 94 条 / 2,150,000，**条目数已到上限**）。相对 v4.85.0 的 initialJs 511,267，首屏涨 211 字节（gzip 173,286 → 173,333，+47），余量剩 3,522 字节 / 2,667 gzip。
+切换后 `current` 指向 `v4.86.0-7e08ffb-20261217`，`previous` 保留 `v4.85.0-68d37f3-20261217` 供回滚；`releases` 共 26 个。
+发布包 6,171,804 字节，SHA-256 `dcc9d3455618bb34ea28147f09c10c5f09a0f89b0a6ea3b5c1f3daba163a07c1`，上传前后本地与服务器各复算一次一致；服务器 release 目录 142 个文件，与本地包内文件数一致。
+线上核验：`/healthz` 返回 `football-personal-ok`，`/version.json` 读 4.86.0 且 buildId 为 `personal:personal-v1:personal:7e08ffb62aace94e61bb6214bc1e4eb38f5d3b9f`；`index.html` 引用的 27 个资产与 `MatchLive` chunk 共 28 个线上下载全部 200，逐个复算哈希与本地零不一致；HTTP→HTTPS 301、`sw.js` 200、缺失资产 404、`.vite/manifest.json` 404 均正常。
+发布脚本切换前 `nginx -t` 通过；Nginx 未重启（master 启动时间 2023-08-26 22:10:03，早于本次切换），磁盘可用 21 GB。发布前资源记录：`/www/backups/football-deploy/20261217-033705-408044-activate-personal`。私有上传目录：`/www/server/football-deploy/incoming/v4.86.0-7e08ffb-20261217/`。
+本轮没有对生产包做浏览器试玩，也没有听音频：点球间隙的实测是在源码开发服务器上做的（30 秒跨 6 个间隙：等待期与结果期画面恒为 2 人、球在点球点 x 0.12 / 0.88 与 y 0.5、机位锁在下一脚的球门、跨脚最大位移 0.0032、控制台零错误），等待期氛围 0.45 与传球声消失只有代码与单测证据。
+同机其他站未受影响：参赛版 `current` 仍指向 `v4.61.11-09a5984-20260925`（时间戳 2026-09-25 19:25），`/version.json` 仍读 4.61.11。没有修改 Nginx 配置、DNS、证书、续签任务、博客或 Vercel。
+
 2026-12-17 01:36（北京时间）已更新**个人版**，应用版本 **4.85.0**，公开品牌为《下一季见：足球编年史》，继续开启 ICP 页脚。
 本次从干净的 `main/68d37f3` 构建（`PERSONAL_SITE_URL=https://football.dyp02.vip`、`ENABLE_ICP_FILING=true`、`VITE_ENABLE_AUDIT=false`、`VERCEL_GIT_COMMIT_SHA` 为完整提交号 `68d37f31a8a6989337ba49b41c1b9859904bf4f4`），只更新 `football.dyp02.vip`；参赛版 `cup.dyp02.vip` 未构建、未上传、未切换，`current` 软链时间戳仍是 2026-09-25 19:25。
 本轮直接提交在 `main` 上（`68d37f3`，父提交 `9e4fa6a`），先推送到 `origin/main`（`9e4fa6a..68d37f3`）再构建发布，发布来源就是 `main` 的 HEAD；没有特性分支，也没有合并提交。
