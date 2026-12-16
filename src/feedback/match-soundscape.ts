@@ -41,6 +41,7 @@ export type MatchSoundEmphasis = 'equalizer' | 'turnaround' | 'late_winner';
 export type MatchStageOutcome = 'standard' | 'advance' | 'champion';
 
 export const STOPPAGE_WHISTLE_CUE = 'stoppage_whistle';
+export const KICKOFF_WHISTLE_CUE = 'kickoff_whistle';
 
 /** The minimum a routine beat needs for the stoppage whistle decision. */
 export interface WhistleBeatLike {
@@ -79,6 +80,7 @@ export interface MatchSoundscape {
   playPresentation: (cue: MatchPresentationCue) => void;
   playBallTouch: (cue: MatchBallTouchCue) => void;
   playStoppageWhistle: () => void;
+  playKickoffWhistle: () => void;
   playEmphasis: (emphasis: MatchSoundEmphasis) => void;
   playStage: (stage: 'halftime' | 'extra_time' | 'shootout' | 'fulltime', outcome?: MatchStageOutcome) => void;
   setMuted: (muted: boolean) => void;
@@ -159,13 +161,15 @@ export function matchPrestige(
 export function computeCrowdIntensity(
   snapshot: MatchAtmosphereSnapshot,
   prestige: number,
+  crowd: CrowdContext = {},
 ): number {
   if (snapshot.paused) return 0.16;
   if (snapshot.inShootout) return 0.9;
   const progress = clamp(snapshot.minute / Math.max(1, snapshot.maxMinute));
   const closeMatch = Math.abs(snapshot.homeScore - snapshot.awayScore) <= 1;
   const lateTension = closeMatch ? clamp((progress - 0.55) / 0.45) * 0.34 : 0;
-  return clamp(0.24 + prestige * 0.42 + progress * 0.12 + lateTension, 0.16, 1);
+  const lean = crowdScorelineLean(snapshot, crowd.neutralVenue ?? false);
+  return clamp(0.24 + prestige * 0.42 + progress * 0.12 + lateTension + lean, 0.16, 1);
 }
 
 /** How long a goal keeps the stand bed above its normal level. */
@@ -175,44 +179,102 @@ export const GOAL_AFTERGLOW_LIFT = 0.34;
 /** Extra bed intensity at maximum presentation danger. */
 export const CROWD_DANGER_LIFT = 0.2;
 
+/**
+ * Bed intensity per goal of difference, as the home end feels it.
+ *
+ * A home crowd is not a neutral meter: it is louder when its side is ahead
+ * and flatter when it is behind. Capped at two goals so a rout does not turn
+ * the stand into a whisper, and zero on a neutral venue where neither end is
+ * the home end.
+ */
+export const CROWD_SCORELINE_LEAN = 0.04;
+const CROWD_SCORELINE_LEAN_CAP = 2;
+
+/** Which end a goal came from, as the stand hears it. */
+export type CrowdGoalSide = 'home' | 'away' | 'neutral';
+
+/**
+ * Share of the full afterglow each kind of goal earns.
+ *
+ * The roar itself already differs by end; the bed underneath it did not, so
+ * an away goal lifted the whole ground exactly as hard as a home one.
+ */
+export const GOAL_AFTERGLOW_SIDE_SCALE: Readonly<Record<CrowdGoalSide, number>> = {
+  home: 1,
+  neutral: 0.72,
+  away: 0.46,
+};
+
+/** What the bed needs to know about the ground beyond the clock. */
+export interface CrowdContext {
+  /** A cup final on neutral ground has no home end to lean either way. */
+  neutralVenue?: boolean;
+}
+
+/**
+ * The scoreline's lean on the bed, in intensity.
+ *
+ * Pure and zero on a level score, so the baseline a quiet match sits on does
+ * not move. Only a mood: it never claims anything the match has not done.
+ */
+export function crowdScorelineLean(
+  snapshot: MatchAtmosphereSnapshot,
+  neutralVenue = false,
+): number {
+  if (neutralVenue) return 0;
+  const lead = snapshot.homeScore - snapshot.awayScore;
+  if (lead === 0) return 0;
+  return clamp(lead, -CROWD_SCORELINE_LEAN_CAP, CROWD_SCORELINE_LEAN_CAP) * CROWD_SCORELINE_LEAN;
+}
+
 export interface CrowdBedState {
   /** Presentation danger from the pitch, 0..1. */
   danger?: number;
   /** Seconds since the last goal cue, or null when no goal has been played. */
   secondsSinceGoal?: number | null;
+  /** Which end scored the goal the afterglow belongs to. */
+  goalSide?: CrowdGoalSide;
+  /** A neutral venue has no home end, so the scoreline leans neither way. */
+  neutralVenue?: boolean;
 }
 
 /**
  * The goal's lift on the stand bed, decaying back to zero over the afterglow.
  *
  * Full at the goal, gone by `GOAL_AFTERGLOW_SECONDS`, and eased out so the
- * sound falls away rather than switching off. Pure, so a test can measure the
- * curve without an audio device.
+ * sound falls away rather than switching off. Scaled by who scored, because
+ * the ground belongs to one end. Pure, so a test can measure the curve
+ * without an audio device.
  */
-export function goalAfterglowLift(secondsSinceGoal: number | null): number {
+export function goalAfterglowLift(
+  secondsSinceGoal: number | null,
+  side: CrowdGoalSide = 'home',
+): number {
   if (secondsSinceGoal === null || !Number.isFinite(secondsSinceGoal)) return 0;
-  if (secondsSinceGoal <= 0) return GOAL_AFTERGLOW_LIFT;
+  const scale = GOAL_AFTERGLOW_SIDE_SCALE[side];
+  if (secondsSinceGoal <= 0) return GOAL_AFTERGLOW_LIFT * scale;
   if (secondsSinceGoal >= GOAL_AFTERGLOW_SECONDS) return 0;
   const remaining = 1 - secondsSinceGoal / GOAL_AFTERGLOW_SECONDS;
-  return GOAL_AFTERGLOW_LIFT * remaining * remaining;
+  return GOAL_AFTERGLOW_LIFT * scale * remaining * remaining;
 }
 
 /**
- * The bed's target intensity from the match clock, the pitch's danger and
- * how recently a goal was scored.
+ * The bed's target intensity from the match clock, the pitch's danger,
+ * how recently a goal was scored and which end it went to.
  *
  * Paused and shootout levels are decisions, not moods: they stay exactly at
- * 0.16 and 0.9 regardless of danger or afterglow.
+ * 0.16 and 0.9 regardless of danger, afterglow or scoreline.
  */
 export function computeCrowdBedIntensity(
   snapshot: MatchAtmosphereSnapshot,
   prestige: number,
   state: CrowdBedState = {},
 ): number {
-  const base = computeCrowdIntensity(snapshot, prestige);
+  const base = computeCrowdIntensity(snapshot, prestige, { neutralVenue: state.neutralVenue });
   if (snapshot.paused || snapshot.inShootout) return base;
   const danger = clamp(state.danger ?? 0);
-  const lift = danger * CROWD_DANGER_LIFT + goalAfterglowLift(state.secondsSinceGoal ?? null);
+  const lift = danger * CROWD_DANGER_LIFT
+    + goalAfterglowLift(state.secondsSinceGoal ?? null, state.goalSide ?? 'home');
   return clamp(base + lift, 0.16, 1);
 }
 
@@ -472,6 +534,7 @@ class BrowserMatchSoundscape implements MatchSoundscape {
   private lastCrowdIntensity = 0.24;
   private lastSnapshot: MatchAtmosphereSnapshot | null = null;
   private lastGoalAt: number | null = null;
+  private lastGoalSide: CrowdGoalSide = 'home';
   private presentationDanger = 0;
   private macroPaused = false;
   private fixturePulse = 1;
@@ -479,6 +542,7 @@ class BrowserMatchSoundscape implements MatchSoundscape {
   private effectsVolume: number;
   private readonly seed: number;
   private readonly prestige: number;
+  private readonly neutralVenue: boolean;
 
   constructor(private readonly options: MatchSoundscapeOptions) {
     this.muted = options.muted;
@@ -486,6 +550,7 @@ class BrowserMatchSoundscape implements MatchSoundscape {
     this.effectsVolume = clamp(options.effectsVolume ?? 1);
     this.seed = hashSeed(options.result.fixtureId);
     this.prestige = matchPrestige({ ...options.result, featured: options.featured });
+    this.neutralVenue = Boolean(options.result.isNeutralVenue);
   }
 
   get started(): boolean {
@@ -595,7 +660,9 @@ class BrowserMatchSoundscape implements MatchSoundscape {
   update(snapshot: MatchAtmosphereSnapshot): void {
     if (!this.started && !this.start()) return;
     if (!this.context || !this.crowdGain) return;
-    const intensity = computeCrowdIntensity(snapshot, this.prestige);
+    const intensity = computeCrowdIntensity(snapshot, this.prestige, {
+      neutralVenue: this.neutralVenue,
+    });
     this.fixturePulse = 0.96 + Math.sin((snapshot.minute + this.seed % 29) * 0.41) * 0.04;
     this.lastCrowdIntensity = intensity;
     this.lastSnapshot = snapshot;
@@ -724,6 +791,22 @@ class BrowserMatchSoundscape implements MatchSoundscape {
     reportSoundscape({ type: 'event', cue: STOPPAGE_WHISTLE_CUE });
   }
 
+  /**
+   * The whistle that restarts play after a break.
+   *
+   * The opening whistle starts the soundscape with the match. Every later
+   * restart — the second half, extra time, the first kick of a shootout —
+   * used to be a line of text and nothing else, so play simply resumed in
+   * silence. Same sound as the opening whistle, because it is the same act.
+   */
+  playKickoffWhistle(): void {
+    if ((!this.started && !this.start()) || !this.context || !this.actionGain) return;
+    const output = this.pannedOutput('action', 0);
+    if (!output) return;
+    scheduleWhistle(this.context, output, 0.08);
+    reportSoundscape({ type: 'event', cue: KICKOFF_WHISTLE_CUE });
+  }
+
   playPresentation(cue: MatchPresentationCue): void {
     if ((!this.started && !this.start()) || !this.context || !this.actionGain
       || !this.crowdReactionGain || !this.eventNoise) return;
@@ -827,6 +910,7 @@ class BrowserMatchSoundscape implements MatchSoundscape {
       scheduleNoiseBurst(context, crowdOutput, noise, volume, 1.8, cue === 'goal_away' ? 720 : 1040, 0.03);
       scheduleOscillator(context, this.accentGain, 392, 0.14, 0.24, 0.018, 'triangle', 523);
       scheduleOscillator(context, this.accentGain, 523, 0.32, 0.32, 0.017, 'triangle', 659);
+      this.lastGoalSide = cue === 'goal_home' ? 'home' : cue === 'goal_away' ? 'away' : 'neutral';
       this.armGoalAfterglow();
       return;
     }
@@ -1022,6 +1106,7 @@ class BrowserMatchSoundscape implements MatchSoundscape {
     this.presentationDanger = 0;
     this.lastSnapshot = null;
     this.lastGoalAt = null;
+    this.lastGoalSide = 'home';
     this.dangerWasHigh = false;
     if (wasStarted) reportSoundscape({ type: 'stop' });
   }
@@ -1055,6 +1140,8 @@ class BrowserMatchSoundscape implements MatchSoundscape {
       return computeCrowdBedIntensity(this.lastSnapshot, this.prestige, {
         danger: this.presentationDanger,
         secondsSinceGoal,
+        goalSide: this.lastGoalSide,
+        neutralVenue: this.neutralVenue,
       });
     }
     // Before the first clock tick, keep the same shape without inventing a minute.
@@ -1062,7 +1149,7 @@ class BrowserMatchSoundscape implements MatchSoundscape {
     return clamp(
       clamp(this.lastCrowdIntensity, 0.16, 1)
         + this.presentationDanger * CROWD_DANGER_LIFT
-        + goalAfterglowLift(secondsSinceGoal),
+        + goalAfterglowLift(secondsSinceGoal, this.lastGoalSide),
       0.16,
       1,
     );

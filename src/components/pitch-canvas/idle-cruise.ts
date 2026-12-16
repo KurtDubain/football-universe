@@ -76,6 +76,8 @@ export interface IdleCruiseGate {
   resultBusy: boolean;
   /** The match is at the interval. */
   halftime: boolean;
+  /** A penalty shootout is being taken. */
+  shootout?: boolean;
 }
 
 /**
@@ -84,9 +86,14 @@ export interface IdleCruiseGate {
  * Every one of these is something the viewer is meant to be looking at. A
  * cut away from a goal celebration to keep a schedule would be the whole
  * feature working against itself, so the answer is a flat no for all four.
+ *
+ * A shootout is on the list for the same reason: between two kicks nothing is
+ * directed, and the director would otherwise wander off to the high camera
+ * and come back for the next kick. The wait between kicks is part of the
+ * shootout, and it is spent looking at the goal.
  */
 export function isIdleCruiseWindow(gate: IdleCruiseGate): boolean {
-  return !gate.hasScene && !gate.hasBeat && !gate.resultBusy && !gate.halftime;
+  return !gate.hasScene && !gate.hasBeat && !gate.resultBusy && !gate.halftime && !gate.shootout;
 }
 
 /**

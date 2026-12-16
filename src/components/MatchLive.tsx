@@ -244,7 +244,10 @@ function MatchLiveSession({ result, teamBases, onClose, featured = false }: Prop
 
   useEffect(() => {
     if (!feedbackPreferences.soundEnabled || locallyMuted || !pageVisible) return;
-    if (liveMoment?.kind === 'equalizer' || liveMoment?.kind === 'turnaround' || liveMoment?.kind === 'late_winner') {
+    // The emphasis belongs to the goal itself. An assist now keeps the goal's
+    // moment on screen, so it must not ring the same accent a second time.
+    const flashIsGoal = playback.flashEvent?.type === 'goal' || playback.flashEvent?.type === 'own_goal';
+    if (flashIsGoal && (liveMoment?.kind === 'equalizer' || liveMoment?.kind === 'turnaround' || liveMoment?.kind === 'late_winner')) {
       soundscapeRef.current?.playEmphasis(liveMoment.kind);
     }
   }, [
@@ -252,6 +255,7 @@ function MatchLiveSession({ result, teamBases, onClose, featured = false }: Prop
     liveMoment?.kind,
     locallyMuted,
     pageVisible,
+    playback.flashEvent?.type,
     playback.flashVersion,
   ]);
 
@@ -349,6 +353,14 @@ function MatchLiveSession({ result, teamBases, onClose, featured = false }: Prop
         ? 'champion'
         : finalMoment.kind === 'advance' ? 'advance' : 'standard';
       soundscapeRef.current?.playStage('fulltime', outcome);
+    } else if (
+      playback.phase === 'playing'
+      && (previous === 'halftime' || previous === 'extra_time_break' || previous === 'shootout_break')
+    ) {
+      // Play restarts after a break: the second half, extra time, or the first
+      // kick of a shootout. Resuming from a viewer's own pause is not a
+      // restart and must stay silent.
+      soundscapeRef.current?.playKickoffWhistle();
     }
   }, [feedbackPreferences.soundEnabled, finalMoment.kind, locallyMuted, playback.phase]);
 
@@ -741,7 +753,12 @@ function MatchLiveSession({ result, teamBases, onClose, featured = false }: Prop
                   {(liveMoment?.playerName || featuredEventPlayer) && (
                     <span className="min-w-0 truncate text-[10px] font-semibold text-white">
                       {liveMoment?.playerName ?? featuredEventPlayer?.playerName}
-                      {featuredEventPlayer ? ` · ${featuredEventPlayer.position}` : ''}
+                      {featuredEventPlayer && !liveMoment?.assistName ? ` · ${featuredEventPlayer.position}` : ''}
+                    </span>
+                  )}
+                  {liveMoment?.assistName && (
+                    <span className="min-w-0 truncate text-[10px] font-semibold text-emerald-200">
+                      助攻 {liveMoment.assistName}
                     </span>
                   )}
                   {liveMoment?.detail && <span className="hidden text-[9px] text-slate-400 sm:inline">{liveMoment.detail}</span>}

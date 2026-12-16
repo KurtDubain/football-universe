@@ -6,7 +6,9 @@ import { clamp, lerp, seededRand } from './pitch-canvas/math';
 import { generateSequence, rerouteOffFieldPhases, retargetPassToReceiver, type SequenceOptions } from './pitch-canvas/sequence';
 import { actorsForEvent, findEventScene, findEventScenes, sceneForEvent, type EventActors, type EventScene, type SceneOutcome, type ShotOutcome } from './pitch-canvas/event-scene';
 import { selectSceneToStart } from './pitch-canvas/scene-start';
+import { nextShootoutKick, shootoutHoldFor, shootoutKickScenesFor } from './pitch-canvas/shootout-camera';
 import { BEAT_MAX_FRAMES, drawBroadcastBeat } from './pitch-canvas/broadcast-beat';
+import { beatLabelsFor } from './pitch-canvas/beat-label';
 import { activePitchPlayers, buildPitchRoster, type PitchRosterPlayer } from './pitch-canvas/lineup';
 import { presentationAtmosphereForPhase } from './pitch-canvas/presentation';
 import type { BroadcastCameraMoment } from './pitch-canvas/camera';
@@ -52,7 +54,7 @@ import { drawBroadcastStadium, SEAT_BLOCKS } from './pitch-canvas/broadcast-stad
 import { drawBroadcastGrade } from './pitch-canvas/broadcast-grade';
 import { scoreAfterEvents } from './pitch-canvas/live-score';
 import { matchTension } from './pitch-canvas/tension';
-import { hitsWoodwork, keeperCommitProgress, keeperDivePlan, keeperKitColor, keeperSetPosition, keeperWatchesShot } from './pitch-canvas/keeper-action';
+import { keeperCommitProgress, keeperDivePlan, keeperKitColor, keeperSetPosition, keeperWatchesShot } from './pitch-canvas/keeper-action';
 import { celebrationColorFor, venueIdentity } from './pitch-canvas/venue-identity';
 import { teamBadgeParts } from './team-badge-geometry';
 import {
@@ -113,7 +115,7 @@ import {
   shouldEmitContactCue,
   shouldEmitSetupCue,
 } from './pitch-canvas/cue-timing';
-import { SET_PIECE_SETUP_FRAMES, setPiecePlayerTarget, stageSetPieceActor } from './pitch-canvas/set-pieces';
+import { PENALTY_SOURCE_X, SET_PIECE_SETUP_FRAMES, setPiecePlayerTarget, stageSetPieceActor } from './pitch-canvas/set-pieces';
 import { mountPitchRuntime } from './pitch-canvas/runtime';
 import { playbackMotionRate, type PlaybackMode } from './match-live/playback-mode';
 import { isWaitingForEvent, shouldHoldClock } from './pitch-canvas/playback-gates';
@@ -243,6 +245,16 @@ interface PitchDebugState {
   atmosphere: MatchPresentationAtmosphere;
   ball: { x: number; y: number; elevation: number };
   camera: { focusX: number; focusY: number; zoom: number };
+  /** Which broadcast rig the frame is shot on; `camera` above is the parked legacy pan and zoom. */
+  rig: string;
+  /** Where that rig is pointed along the pitch length, 0..1. */
+  viewCenterX: number;
+  /** The frame is the wait between two kicks of a penalty shootout. */
+  shootoutBreak: boolean;
+  /** No kick is playing, so the renderer is holding the frame rather than loading open play. */
+  shootoutHold: boolean;
+  /** Key of the shootout kick whose two men are on the pitch, or null. */
+  shootoutScene: string | null;
   ballHolderId: string | null;
   lastTouchPlayerId: string | null;
   playback: {
@@ -363,25 +375,6 @@ function sequenceOptionsForScene(
   };
 }
 
-/**
- * The name plate under a card.
- *
- * Reads the roster rather than the event description: descriptions are
- * prose written for the feed, and a broadcast caption is a name and a
- * number. An empty string simply draws no plate — a booking with no
- * identifiable player is still a booking.
- */
-function beatLabelFor(
-  scene: EventScene,
-  homeRoster: PitchRosterPlayer[],
-  awayRoster: PitchRosterPlayer[],
-): string {
-  const roster = scene.attackingHome ? homeRoster : awayRoster;
-  const player = roster.find(entry => entry.playerId === scene.event.playerId);
-  if (!player?.playerName) return '';
-  return player.playerNumber + ' ' + player.playerName;
-}
-
 const FIXED_FRAME_MS = 1000 / 60;
 
 /** How long a goal frame rattles, in 60 fps frames. */
@@ -406,6 +399,18 @@ const BEAT_WALK_FADE_FRAMES = 24;
 
 /** State indices the roster must not draw, when nobody is walking. */
 const NO_HIDDEN_INDICES: ReadonlySet<number> = new Set();
+
+/**
+ * How dangerous the wait between two shootout kicks reads.
+ *
+ * A penalty is worth 1 while it is being struck, and the soundscape reacts to
+ * `danger` crossing 0.72 — that crossing is the crowd noise burst, and it is
+ * the only thing `danger` still drives once a shootout has pinned the bed. So
+ * the wait has to sit clearly below it: tense enough that the stands are not
+ * silent, far enough down that the burst belongs to the kick and not to the
+ * walk up to it.
+ */
+const SHOOTOUT_WAIT_DANGER = 0.45;
 
 interface BeatWalkFigure {
   stateIndex: number;
@@ -502,6 +507,15 @@ function PitchCanvas(props: Props) {
   // Broadcast rig state. The rig id is what the cut keys off; the eased centre
   // is the only part of the camera that moves continuously.
   const viewRigIdRef = useRef<CameraRigId>('tactical');
+  /**
+   * Which end the tight camera is pointed at, so a change of ends can cut.
+   *
+   * The lens alone is not the whole shot: a 2.45x camera on the left goal and
+   * the same camera on the right one are two different pictures, and between
+   * two shootout kicks the camera has to arrive at the next kick's goal rather
+   * than pan across the whole pitch to reach it.
+   */
+  const viewRigEndRef = useRef<'left' | 'right' | 'none'>('none');
   const viewCenterXRef = useRef(0.5);
   /** Frames of quiet the director has been free to move the camera for. */
   const idleFramesRef = useRef(0);
@@ -524,6 +538,7 @@ function PitchCanvas(props: Props) {
   const goalCelebFrame = useRef(0);
   const goalCelebColor = useRef('#facc15'); // team color of most recent goal — for ring tinting
   const goalCelebRightSide = useRef(true); // which goal mouth the celebration is anchored to
+  const goalCelebScoringHome = useRef(true); // which side scored, read from the event itself
   const cameraShakeRef = useRef(0);
   const cameraShakeMax = useRef(35); // remember peak so attenuation is correct
   const flashWhiteRef = useRef(0);
@@ -533,6 +548,15 @@ function PitchCanvas(props: Props) {
   const shotOutcomeAttackingHomeRef = useRef(true);
   const shotOutcomeSeedRef = useRef(0);
   const shotOutcomeHeldRef = useRef(false);
+  /**
+   * The result came off the frame, as the match data says it did.
+   *
+   * Only a penalty shootout records a woodwork hit. A miss in open play can
+   * finish just outside a post, but it has no such fact, so it may not ring
+   * the frame or come back off it — the picture would be claiming a contact
+   * the result never recorded.
+   */
+  const shotOutcomeWoodworkRef = useRef(false);
   const particlesRef = useRef<Particle[]>([]);
   const pendingImpactSceneRef = useRef<EventScene | null>(null);
   /** The card or substitution currently being shown, if any. */
@@ -602,6 +626,15 @@ function PitchCanvas(props: Props) {
   const activeSceneKeyRef = useRef<string | null>(null);
   const sequenceSceneRef = useRef<EventScene | null>(null);
   /**
+   * The shootout kick that was played last.
+   *
+   * Nothing replaces a kick once its sequence has run out, so the slot keeps
+   * pointing at it — but a beat or the next kick can still take the slot, and
+   * the outcome and the celebration have to keep reading the kick they belong
+   * to rather than whatever happens to be loaded now.
+   */
+  const lastShootoutSceneRef = useRef<EventScene | null>(null);
+  /**
    * How many scenes the queue holds before the oldest is dropped.
    *
    * Sized to clear a busy minute rather than to bound memory: the played
@@ -664,6 +697,11 @@ function PitchCanvas(props: Props) {
     atmosphere: { danger: 0, attackingHome: true, inFlight: false },
     ball: { x: 0.5, y: 0.5, elevation: 0 },
     camera: { focusX: 0.5, focusY: 0.5, zoom: 1 },
+    rig: 'tactical',
+    viewCenterX: 0.5,
+    shootoutBreak: false,
+    shootoutHold: false,
+    shootoutScene: null,
     ballHolderId: null,
     lastTouchPlayerId: null,
     playback: { holdingClock: false, sceneMinute: null, queuedScenes: 0 },
@@ -686,6 +724,15 @@ function PitchCanvas(props: Props) {
       ...EMPTY_RENDER_METRICS,
     },
   });
+
+  /**
+   * The frame loop used to rebuild the whole debug snapshot — two maps over
+   * twenty-two players and a few dozen fields — on every rendered frame, for
+   * a reader that only exists while something is driving the page. The loop
+   * now hands over a builder and `render_game_to_text` calls it, so a normal
+   * viewer pays one closure per frame instead of twenty-two objects.
+   */
+  const debugFrameBuilderRef = useRef<(() => PitchDebugState) | null>(null);
 
   const eventScene = useMemo(() => {
     // Shootout kicks start after minute 120. Do not preload one while extra
@@ -710,6 +757,18 @@ function PitchCanvas(props: Props) {
       : allEvents.filter(event => event.minute <= maxMinute);
     return findEventScenes(stageEvents, minute, homeTeamId, flashEvent);
   }, [allEvents, flashEvent, homeTeamId, maxMinute, minute, shootout]);
+
+  /**
+   * Every shootout kick, in the order they are taken, as scenes.
+   *
+   * The queue only ever holds the minute that is playing, so for most of the
+   * wait between two kicks it is empty and the camera has nothing to read the
+   * next kick's end from. The match data has it, and `shootout-camera.ts` is
+   * where that lookup lives so it can be tested without a canvas.
+   */
+  const shootoutKickScenes = useMemo(() => (
+    shootout ? shootoutKickScenesFor(allEvents, homeTeamId) : []
+  ), [allEvents, homeTeamId, shootout]);
 
   useEffect(() => {
     for (const scene of minuteScenes) {
@@ -740,7 +799,7 @@ function PitchCanvas(props: Props) {
     minute, maxMinute, homeColor, awayColor, homeTeamId, allEvents, routineBeat, halftime, breakLabel, finished, active, targetShift,
     eventScene, flashEvent, homeRoster, awayRoster, playbackMode, shootout, possession,
     homeFormation, awayFormation, homeApproach, awayApproach, formationLayouts, featuredPlayerIdSet,
-    homeCrest, awayCrest, homeKitPattern, awayKitPattern, liveScore, venue,
+    homeCrest, awayCrest, homeKitPattern, awayKitPattern, liveScore, venue, shootoutKickScenes,
     onPlaybackHoldChange, onPlaybackAvailabilityChange, onPresentationCue, onBallTouch, onPresentationAtmosphereChange,
   });
   useEffect(() => {
@@ -748,7 +807,7 @@ function PitchCanvas(props: Props) {
       minute, maxMinute, homeColor, awayColor, homeTeamId, allEvents, routineBeat, halftime, breakLabel, finished, active, targetShift,
       eventScene, flashEvent, homeRoster, awayRoster, playbackMode, shootout, possession,
       homeFormation, awayFormation, homeApproach, awayApproach, formationLayouts, featuredPlayerIdSet,
-      homeCrest, awayCrest, homeKitPattern, awayKitPattern, liveScore, venue,
+      homeCrest, awayCrest, homeKitPattern, awayKitPattern, liveScore, venue, shootoutKickScenes,
       onPlaybackHoldChange, onPlaybackAvailabilityChange, onPresentationCue, onBallTouch, onPresentationAtmosphereChange,
     };
     wakeRenderLoopRef.current();
@@ -756,7 +815,7 @@ function PitchCanvas(props: Props) {
     minute, maxMinute, homeColor, awayColor, homeTeamId, allEvents, routineBeat, halftime, breakLabel, finished, active,
     targetShift, eventScene, flashEvent, homeRoster, awayRoster, playbackMode, shootout, possession,
     homeFormation, awayFormation, homeApproach, awayApproach, formationLayouts, featuredPlayerIdSet,
-    homeCrest, awayCrest, homeKitPattern, awayKitPattern, liveScore, venue,
+    homeCrest, awayCrest, homeKitPattern, awayKitPattern, liveScore, venue, shootoutKickScenes,
     onPlaybackHoldChange, onPlaybackAvailabilityChange, onPresentationCue, onBallTouch, onPresentationAtmosphereChange,
   ]);
 
@@ -767,7 +826,9 @@ function PitchCanvas(props: Props) {
 
   useEffect(() => {
     const debugWindow = window as PitchDebugWindow;
-    const renderState = () => JSON.stringify(debugStateRef.current);
+    const renderState = () => JSON.stringify(
+      debugFrameBuilderRef.current ? debugFrameBuilderRef.current() : debugStateRef.current,
+    );
     debugWindow.render_game_to_text = renderState;
     return () => {
       if (debugWindow.render_game_to_text === renderState) delete debugWindow.render_game_to_text;
@@ -815,7 +876,12 @@ function PitchCanvas(props: Props) {
     const P = PITCH_PADDING;
     const pitchGeometry = createPitchGeometry(W, H, P);
     const fw = pitchGeometry.fieldWidth, fh = pitchGeometry.fieldHeight;
-    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // Read once at mount, then kept live: a viewer who turns reduced motion on
+    // mid-match used to keep the goal shake, the camera impulse and the stand's
+    // flash until the next match, because the preference was only sampled when
+    // the loop started.
+    const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let reducedMotion = motionQuery.matches;
     const deviceMemory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
     const renderEnvironment: RenderEnvironment = {
       cssWidth: canvas.clientWidth || LOGICAL_PITCH_WIDTH,
@@ -893,6 +959,25 @@ function PitchCanvas(props: Props) {
     resizeCanvas();
     const resizeObserver = new ResizeObserver(resizeCanvas);
     resizeObserver.observe(canvas.parentElement ?? canvas);
+
+    /**
+     * Follow the motion preference for as long as the match is open.
+     *
+     * The tier is re-derived rather than patched, because 'reduced' is not a
+     * step down from 'full' — it is the tier the preference asks for, with its
+     * own backing-store cap. The adaptive downgrade counter starts again so a
+     * machine that had degraded is not told it may never restore.
+     */
+    const handleMotionPreferenceChange = (event: MediaQueryListEvent) => {
+      if (event.matches === reducedMotion) return;
+      reducedMotion = event.matches;
+      renderEnvironment.reducedMotion = reducedMotion;
+      renderBudget = selectRenderBudget(renderEnvironment);
+      degradeCycles = 0;
+      particlesRef.current = particlesRef.current.slice(-renderBudget.particleCap);
+      resizeCanvas();
+    };
+    motionQuery.addEventListener?.('change', handleMotionPreferenceChange);
 
     /**
      * Project a flat drawing coordinate through the camera that is live right
@@ -1205,9 +1290,14 @@ function PitchCanvas(props: Props) {
         cameraShakeRef.current = allowGoalImpulse ? CAMERA_SHAKE_MAX_FRAMES : 0;
         cameraShakeMax.current = allowGoalImpulse ? CAMERA_SHAKE_MAX_FRAMES : 1;
         flashWhiteRef.current = FLASH_MAX_FRAMES;
-        const goalColor = scene.attackingHome ? currentHomeColor : currentAwayColor;
+        // Read from the event rather than from the attack direction. The two
+        // agree for a goal today, and the celebration should keep following
+        // the scorer if that ever stops being true.
+        const scoringHome = scene.event.teamId === liveRef.current.homeTeamId;
+        const goalColor = scoringHome ? currentHomeColor : currentAwayColor;
         goalCelebColor.current = goalColor;
         goalCelebRightSide.current = scene.attackingHome;
+        goalCelebScoringHome.current = scoringHome;
         const portraitBurst = orientationRef.current === 'portrait';
         const burstAt = projectDrawingPoint(targetX, targetY);
         addParticles(spawnGoalBurst(
@@ -1226,6 +1316,7 @@ function PitchCanvas(props: Props) {
       shotOutcomeTargetRef.current = { x: targetX, y: targetY };
       shotOutcomeAttackingHomeRef.current = scene.attackingHome;
       shotOutcomeSeedRef.current = scene.seed;
+      shotOutcomeWoodworkRef.current = scene.woodwork === true;
       if (scene.outcome === 'save' || scene.outcome === 'block') {
         const impactAt = projectDrawingPoint(targetX, targetY);
         addParticles(spawnTackleSparks(impactAt.x, impactAt.y, scene.seed + 17));
@@ -1428,7 +1519,7 @@ function PitchCanvas(props: Props) {
         possession: livePossession, homeFormation: liveHomeFormation, awayFormation: liveAwayFormation,
         homeApproach: liveHomeApproach, awayApproach: liveAwayApproach,
         formationLayouts: liveFormationLayouts, featuredPlayerIdSet: liveFeaturedPlayerIds,
-        homeCrest, awayCrest, homeKitPattern, awayKitPattern, liveScore, venue,
+        homeCrest, awayCrest, homeKitPattern, awayKitPattern, liveScore, venue, shootoutKickScenes,
       } = live;
       const homePossessionShare = livePossession[0] / 100;
 
@@ -1541,6 +1632,7 @@ function PitchCanvas(props: Props) {
         activeSceneKeyRef.current = sceneToStart.key;
         playedSceneKeysRef.current.add(sceneToStart.key);
         sequenceSceneRef.current = sceneToStart;
+        if (sceneToStart.event.shootout) lastShootoutSceneRef.current = sceneToStart;
         if (
           sceneToStart.outcome !== 'delivery'
           && minute >= sceneToStart.event.minute
@@ -1562,6 +1654,20 @@ function PitchCanvas(props: Props) {
       const livePhase = sequenceRef.current[phaseIdxRef.current];
 
       const shotOutcomeBusy = shotOutcomeFrameRef.current > 0 || goalCelebFrame.current > 0;
+      // Whether a shootout kick owns the frame right now: its scene is loaded
+      // and its own sequence still has a phase to play. A kick that has run out
+      // of phases stops owning anything even though its scene stays loaded,
+      // because nothing takes its place — between two kicks there is no open
+      // play to continue into.
+      const kickOwnsFrame = Boolean(sequenceSceneRef.current?.event.shootout)
+        && Boolean(livePhase);
+      // A live shootout with no kick on the pitch: the outcome of the kick that
+      // just finished, or the wait before the next one. What follows from it is
+      // that nothing underneath belongs to the shootout — no continuation is
+      // loaded, so there is no phase and no direction that could steer the
+      // camera off the goal.
+      const shootoutWait = liveShootout && !kickOwnsFrame;
+      const shootoutBreak = shootoutWait && !shotOutcomeBusy && beatFrameRef.current <= 0;
       if (livePhase?.kind === 'shot') shotCameraRef.current = true;
       else if (shotCameraRef.current && !shotOutcomeBusy) shotCameraRef.current = false;
       const cameraMoment: BroadcastCameraMoment = halftime
@@ -1570,25 +1676,70 @@ function PitchCanvas(props: Props) {
           ? 'outcome'
           : shotCameraRef.current
             ? 'finish'
-            : livePhase?.setPiece
+            // Between two kicks of a shootout the wait belongs to the goal, not
+            // to anything the renderer might otherwise be showing. This has to
+            // sit above the live-phase branches, because the moment a kick runs
+            // out of phases there is no live phase left to ask.
+            : shootoutBreak
               ? 'set_piece'
-              : livePhase?.stage === 'create' || livePhase?.stage === 'finish'
-                ? 'attack'
-                // Any phase that is still live is open play. Keying this on
-                // `stage === build` sent progress and transition to `wide`,
-                // which is the high camera — so a possession cut to the main
-                // camera and straight back again between two passes.
-                : livePhase
-                  ? 'build'
-                  : 'wide';
+              : livePhase?.setPiece
+                ? 'set_piece'
+                : livePhase?.stage === 'create' || livePhase?.stage === 'finish'
+                  ? 'attack'
+                  // Any phase that is still live is open play. Keying this on
+                  // `stage === build` sent progress and transition to `wide`,
+                  // which is the high camera — so a possession cut to the main
+                  // camera and straight back again between two passes.
+                  : livePhase
+                    ? 'build'
+                    : 'wide';
       // Which camera this moment is shot on.
       //
       // A broadcast cuts between a fixed set of positions rather than flying
       // between them, so the rig is a lookup and the only continuous motion is
       // the operator tracking the ball sideways inside the shot they picked.
-      const attackingRight = livePhase?.attackingHome
-        ?? sequenceSceneRef.current?.attackingHome
-        ?? attackingRightRef.current;
+      // A shootout alternates ends here, so between two kicks the camera has to
+      // already be looking at the goal the next kick is taken at — otherwise
+      // the wait is spent watching the goal nobody is about to shoot at. The
+      // next kick is the first one the match data still has to play. The queue
+      // can only confirm it: it holds the minute that is playing, so for most
+      // of the wait between two kicks it is empty and the camera would fall
+      // back to the end the last kick was taken at — the wrong goal.
+      const nextKick = shootoutBreak
+        ? queuedScenesRef.current.find(scene => scene.event.shootout)
+          ?? nextShootoutKick(shootoutKickScenes, playedSceneKeysRef.current, activeSceneKeyRef.current)
+        : undefined;
+      // Nothing is played between two kicks. This is what makes that true: with
+      // no phase left and a shootout running, the sequence loader is stood down
+      // and the frame holds where the kick left it. `shootoutHoldScene` is who
+      // the frame belongs to while it does — the kick that has just been taken
+      // while its outcome or celebration is still playing, and the kick that is
+      // coming for the whole of the wait before it. `shootoutWaitScene` is the
+      // narrower stretch where the ball goes back on the spot.
+      const {
+        hold: shootoutHold,
+        scene: shootoutHoldScene,
+        waitScene: shootoutWaitScene,
+      } = shootoutHoldFor({
+        liveShootout,
+        kickOwnsFrame,
+        hasLivePhase: Boolean(livePhase),
+        resultBusy: shotOutcomeBusy,
+        beatFrames: beatFrameRef.current,
+        lastKick: lastShootoutSceneRef.current,
+        nextKick: nextKick ?? null,
+      });
+      const attackingRight = shootoutBreak
+        ? (nextKick?.attackingHome ?? attackingRightRef.current)
+        : shootoutWait
+          // The outcome and the celebration of the kick that just finished
+          // belong to the goal it was taken at, and nothing underneath them has
+          // a say in it: reading a direction from anywhere else cut the camera
+          // to the far end while the ball was still in the net.
+          ? attackingRightRef.current
+          : livePhase?.attackingHome
+            ?? sequenceSceneRef.current?.attackingHome
+            ?? attackingRightRef.current;
       attackingRightRef.current = attackingRight;
       const ballLengthFraction = clamp((ballPos.current.x - P) / fw, 0, 1);
       // Nothing is being directed, so the director keeps the broadcast moving
@@ -1600,6 +1751,7 @@ function PitchCanvas(props: Props) {
         hasBeat: beatFrameRef.current > 0,
         resultBusy: shotOutcomeFrameRef.current > 0 || goalCelebFrame.current > 0,
         halftime,
+        shootout: liveShootout,
       });
       if (cruiseWindow) {
         if (idleFramesRef.current === 0) idleStartMinuteRef.current = minute;
@@ -1622,20 +1774,34 @@ function PitchCanvas(props: Props) {
         ballLengthFraction,
       });
       shotLensRef.current = shotLens;
-      const boxEngaged = shotLens.engaged;
+      // The lens engages on the ball being near a goal, which between two
+      // kicks of a shootout it is not: the ball sits on the spot and the
+      // operator is still looking at the goal. For as long as no kick owns the
+      // frame the box camera holds, rather than falling back to the main one
+      // when the continuation wanders off.
+      const boxEngaged = shotLens.engaged || shootoutWait;
       const baseRig = cruiseShot
         ? CAMERA_RIGS[cruiseShot.rigId]
         : rigForMoment(cameraMoment, attackingRight, ballLengthFraction, boxEngaged);
       const followTargetX = rigFollowCenterX(
         baseRig,
         ballLengthFraction,
-        cruiseShot?.followScale ?? 1,
+        // A locked-off camera, which the follow scale already expresses: the
+        // outcome of a kick and the wait before the next one are spent on the
+        // goal, not on the open-play ball the renderer happens to be passing
+        // around behind it. Following it here is what took the goal mouth out
+        // of frame while the celebration was still playing on it.
+        shootoutWait ? 0 : (cruiseShot?.followScale ?? 1),
       );
-      if (viewRigIdRef.current !== baseRig.id) {
+      const rigEnd = baseRig.id !== 'box' ? 'none' : (baseRig.centerX < 0.5 ? 'left' : 'right');
+      if (viewRigIdRef.current !== baseRig.id || viewRigEndRef.current !== rigEnd) {
         // Hard cut. Easing across a lens change would smear the pitch through
         // every intermediate framing, which is the one thing a real cut never
         // does — and the one thing that would make this read as a slow zoom.
+        // A change of ends on the same lens cuts for the same reason: the
+        // frame has to be on the goal, not travelling to it.
         viewRigIdRef.current = baseRig.id;
+        viewRigEndRef.current = rigEnd;
         viewCenterXRef.current = followTargetX;
       } else {
         // Easing is per unit of time, not per frame: the same constant settles
@@ -1682,7 +1848,7 @@ function PitchCanvas(props: Props) {
       // Whoever scored, not whoever is nominally at home. On a neutral ground
       // there is no home colour to wash the frame in at all.
       const celebrationColor = goalFlash > 0.02
-        ? celebrationColorFor(goalCelebRightSide.current, homeColor, awayColor) ?? undefined
+        ? celebrationColorFor(goalCelebScoringHome.current, homeColor, awayColor) ?? undefined
         : undefined;
 
       // How much this moment is worth, which is not the same question as how
@@ -1791,9 +1957,12 @@ function PitchCanvas(props: Props) {
       const phase = sequenceRef.current[phaseIdxRef.current];
       if (stoppage) {
         // Play is dead.
-      } else if (!phase && !resultPresentationBusy) {
+      } else if (!phase && !resultPresentationBusy && !shootoutHold) {
         // Continue from the prior ball location. Event scenes use a football-
         // specific restart instead of teleporting into another formation slot.
+        // A shootout is the one place this does not happen: between two kicks
+        // there is no open play to continue into, so nothing replaces the
+        // sequence and the frame holds where the kick left it.
         sequenceSeedRef.current += 1;
         const completedScene = sequenceSceneRef.current;
         let continuationOptions: SequenceOptions;
@@ -2105,6 +2274,7 @@ function PitchCanvas(props: Props) {
         currentPhase.kind === 'pass'
         && !currentPhase.setPiece
         && !stoppage
+        && !shootoutHold
         && phaseStateRef.current !== 'holding'
         && phaseFrameRef.current >= contactFrame
       ) {
@@ -2192,6 +2362,19 @@ function PitchCanvas(props: Props) {
         ballPos.current.y = P + stoppage.plan.spot.y * fh;
         ballArcLiftRef.current = 0;
       }
+      if (shootoutWaitScene) {
+        // Nothing is in play between two kicks. The ball sits on the spot the
+        // next one is struck from — the same point the penalty phase uses as
+        // its source — so the kick starts without the ball moving at all.
+        bx = P + (shootoutWaitScene.attackingHome ? PENALTY_SOURCE_X : 1 - PENALTY_SOURCE_X) * fw;
+        by = P + 0.5 * fh;
+        ballPos.current.x = bx;
+        ballPos.current.y = by;
+        ballArcLiftRef.current = 0;
+        // The ball did not travel here; it was carried back. Any motion blur
+        // left over from the kick that just finished would draw the journey.
+        ballHistory.current.length = 0;
+      }
 
       const pendingImpact = activeImpactScene
         ?? (pendingImpactSceneRef.current?.key === directedShotScene?.key
@@ -2210,6 +2393,7 @@ function PitchCanvas(props: Props) {
       let displayBy = by;
       const liftCarry = takeLiftCarry();
       let displayArcLift = ballArcLiftRef.current + liftCarry;
+      if (shootoutWaitScene) displayArcLift = 0;
       if (shotOutcomeFrameRef.current > 0) {
         // The ball leaves the frame, or the body, it actually came off: a miss
         // that clipped a post comes back out, and a parry goes the way the
@@ -2235,7 +2419,7 @@ function PitchCanvas(props: Props) {
             : defenderState.y;
           return P + bodyNY * fh;
         })();
-        const offTheWoodwork = shotOutcomeRef.current === 'miss' && hitsWoodwork(outcomeTargetNY);
+        const offTheWoodwork = shotOutcomeRef.current === 'miss' && shotOutcomeWoodworkRef.current;
         const rebound = computePostShotBallPosition({
           outcome: shotOutcomeRef.current,
           target: shotOutcomeTargetRef.current,
@@ -2348,11 +2532,22 @@ function PitchCanvas(props: Props) {
           : currentPhase.stage === 'transition'
             ? 'transition'
             : 'possession';
-      const atmosphere = presentationAtmosphereForPhase(
-        currentPhase,
-        clamp(ballNX, 0, 1),
-        phaseStateRef.current !== 'holding',
-      );
+      const atmosphere = shootoutWaitScene
+        // The wait between two kicks reads from the phase that just finished
+        // unless it is told otherwise, and a penalty phase is worth a full 1.
+        // Nothing is being struck, so the stands get the middle value instead —
+        // tense, but short of the crossing that fires the crowd burst.
+        ? {
+          danger: SHOOTOUT_WAIT_DANGER,
+          attackingHome: shootoutWaitScene.attackingHome,
+          setPiece: 'penalty' as const,
+          inFlight: false,
+        }
+        : presentationAtmosphereForPhase(
+          currentPhase,
+          clamp(ballNX, 0, 1),
+          phaseStateRef.current !== 'holding',
+        );
       // The renderer reads this one every frame; the throttled copy below is
       // only for the React callback.
       renderAtmosphereRef.current = atmosphere;
@@ -2468,6 +2663,74 @@ function PitchCanvas(props: Props) {
         pinnedPlayerIndices,
         playerSeparationDistance(visualPlayerScale),
       );
+      if (shootoutWaitScene) {
+        // The wait belongs to the kick that is coming, so the two men on the
+        // pitch stand exactly where that kick will stage them: the taker at the
+        // start of the run-up and the keeper on the line. Writing them here —
+        // after the movement layer and after separation, which are both still
+        // steering from the kick that just finished — is what stops the next
+        // kick from opening with both men teleporting.
+        const waitAttackingHome = shootoutWaitScene.attackingHome;
+        const waitAttackLayout = waitAttackingHome ? liveFormationLayouts.home : liveFormationLayouts.away;
+        const waitDefendLayout = waitAttackingHome ? liveFormationLayouts.away : liveFormationLayouts.home;
+        const takerSlot = slotForPlayer(
+          waitAttackingHome ? homeRoster : awayRoster,
+          shootoutWaitScene.event.playerId,
+        );
+        const keeperSlot = slotForPlayer(
+          waitAttackingHome ? awayRoster : homeRoster,
+          shootoutWaitScene.event.shootout?.goalkeeperId,
+        );
+        if (takerSlot !== undefined && keeperSlot !== undefined) {
+          const waitPhase: PassPhase = {
+            passerIdx: takerSlot,
+            receiverIdx: takerSlot,
+            attackingHome: waitAttackingHome,
+            kind: 'shot',
+            duration: 1,
+            hold: 1,
+            arc: 0,
+            intercepted: false,
+            setPiece: 'penalty',
+            sourceOverride: {
+              x: waitAttackingHome ? PENALTY_SOURCE_X : 1 - PENALTY_SOURCE_X,
+              y: 0.5,
+            },
+          };
+          const takerIndex = (waitAttackingHome ? 0 : 11) + takerSlot;
+          const takerState = playerPosRef.current[takerIndex];
+          const takerMark = setPiecePlayerTarget(
+            takerIndex,
+            waitAttackingHome,
+            waitAttackLayout[takerSlot].role,
+            waitPhase,
+            waitAttackLayout,
+            0,
+          );
+          if (takerState && takerMark) {
+            takerState.x = takerMark.x;
+            takerState.y = takerMark.y;
+            takerState.vx = 0;
+            takerState.vy = 0;
+          }
+          const keeperIndex = (waitAttackingHome ? 11 : 0) + keeperSlot;
+          const keeperState = playerPosRef.current[keeperIndex];
+          const keeperMark = setPiecePlayerTarget(
+            keeperIndex,
+            !waitAttackingHome,
+            'GK',
+            waitPhase,
+            waitDefendLayout,
+            1,
+          );
+          if (keeperState && keeperMark) {
+            keeperState.x = keeperMark.x;
+            keeperState.y = keeperMark.y;
+            keeperState.vx = 0;
+            keeperState.vy = 0;
+          }
+        }
+      }
       // A strike peaks on the frame the ball leaves the foot, not in the middle
       // of the phase: a directed shot releases 26-36 frames into a 31-40 frame
       // phase, so the old mapping finished the swing before the ball had gone.
@@ -2477,10 +2740,22 @@ function PitchCanvas(props: Props) {
       );
 
       // ── Draw players ──
-      const visiblePlayerIds = liveShootout && directedShotScene?.event.shootout
+      // A shootout draws only the taker and the keeper. Which two depends on
+      // what the frame is holding: the kick that is being struck while it is
+      // being struck, and otherwise the kick the frame belongs to — the one
+      // that just finished while its outcome plays, the one that is coming for
+      // the whole of the wait before it.
+      const kickPlayingNow = Boolean(sequenceSceneRef.current?.event.shootout)
+        && Boolean(sequenceRef.current[phaseIdxRef.current]);
+      const shootoutDrawScene = !liveShootout
+        ? null
+        : kickPlayingNow
+          ? sequenceSceneRef.current
+          : shootoutHoldScene;
+      const visiblePlayerIds = shootoutDrawScene
         ? new Set([
-          directedShotScene.event.playerId,
-          directedShotScene.event.shootout.goalkeeperId,
+          shootoutDrawScene.event.playerId,
+          shootoutDrawScene.event.shootout?.goalkeeperId,
         ].filter((playerId): playerId is string => Boolean(playerId)))
         : null;
       // Outside a shootout every active player is on the pitch, so the filter
@@ -2599,6 +2874,14 @@ function PitchCanvas(props: Props) {
       const homeKeeperColor = keeperKitColor(homeColor, awayColor);
       const awayKeeperColor = keeperKitColor(awayColor, homeColor);
 
+      // The wait belongs to the kick that is coming, so the two men on the
+      // pitch are named by that kick. Without this they would be labelled and
+      // posed by the kick that just finished — the wrong taker, the wrong
+      // keeper, and a dive planned for a ball nobody has struck.
+      const shootoutWaitActors = shootoutWaitScene
+        ? actorsForEvent(shootoutWaitScene.event, live.allEvents)
+        : null;
+
       const pushPlayer = (
         player: PitchRosterPlayer,
         stateIndex: number,
@@ -2629,23 +2912,31 @@ function PitchCanvas(props: Props) {
         const stridePhase = (stridePhases[stateIndex] ?? (stateIndex * 1.7) % (Math.PI * 2))
           + strideRateFor(groundSpeed) * frameScale;
         stridePhases[stateIndex] = stridePhase;
-        const isEventPlayer = directedActors.attackerId === player.playerId
-          || directedActors.defenderId === player.playerId;
-        const highlighted = isEventPlayer || directedActors.creatorId === player.playerId;
-        const isAttacker = directedActors.attackerId === player.playerId;
-        const isDefender = directedActors.defenderId === player.playerId;
+        const isEventPlayer = shootoutWaitActors
+          ? shootoutWaitActors.attackerId === player.playerId
+            || shootoutWaitActors.defenderId === player.playerId
+          : directedActors.attackerId === player.playerId
+            || directedActors.defenderId === player.playerId;
+        const highlighted = shootoutWaitActors
+          ? isEventPlayer
+          : isEventPlayer || directedActors.creatorId === player.playerId;
+        // Neither man is striking or diving during the wait, so neither of the
+        // two poses that read from the loaded scene may be taken from it.
+        const isAttacker = !shootoutWaitActors && directedActors.attackerId === player.playerId;
+        const isDefender = !shootoutWaitActors && directedActors.defenderId === player.playerId;
         const isKeeper = player.position === 'GK';
         // The player who plays this pass strikes it whether or not the event
         // names them: a corner taker and an ordinary passer both swing a leg.
-        const isPasser = currentPhase.kind === 'pass'
+        const isPasser = !shootoutWaitActors && currentPhase.kind === 'pass'
           && stateIndex === (isAttHome ? 0 : 11) + currentPhase.passerIdx;
         // The dive is planned from two facts the engine already produced —
         // where the shot is going and where this keeper is standing — so a
         // beaten keeper comes up short instead of the save silently
         // happening off screen.
-        const saveScene = isKeeper && isDefender && directedShotScene
-          && directedShotScene.outcome === 'save'
-          ? directedShotScene
+        const poseScene = shootoutWaitActors ? null : directedShotScene;
+        const saveScene = isKeeper && isDefender && poseScene
+          && poseScene.outcome === 'save'
+          ? poseScene
           : null;
         // A miss the keeper could have gone for gets the same dive, and comes
         // up short. A miss that is nowhere near the goal gets none: a keeper
@@ -2653,9 +2944,9 @@ function PitchCanvas(props: Props) {
         // and the picture would be saying the wrong thing.
         const missScene = isKeeper
           && (teamSide === 'home') !== isAttHome
-          && directedShotScene?.outcome === 'miss'
-          && !keeperWatchesShot(directedShotScene.target.y)
-          ? directedShotScene
+          && poseScene?.outcome === 'miss'
+          && !keeperWatchesShot(poseScene.target.y)
+          ? poseScene
           : null;
         const keeperScene = saveScene ?? missScene;
         // The dive is planned from where the keeper is going, not from where
@@ -2717,13 +3008,24 @@ function PitchCanvas(props: Props) {
           dirX = goalGround.x - ground.x;
           dirY = goalGround.y - ground.y;
         }
+        if (shootoutWaitScene) {
+          // Both men face the goal the next kick is taken at. `isAttHome` still
+          // belongs to the kick that just finished, so every branch above would
+          // point the taker at the end he is not about to shoot at.
+          const nextGoalGround = view.fromDrawing(
+            shootoutWaitScene.attackingHome ? W - P : P,
+            P + playerState.y * fh,
+          );
+          dirX = nextGoalGround.x - ground.x;
+          dirY = nextGoalGround.y - ground.y;
+        }
 
         // A goal is the one moment the tactical picture stops mattering: the
         // side that scored celebrates and the beaten keeper sinks. Both poses
         // are read from the celebration counter the impact already started, so
         // nothing here invents a moment the simulation did not produce.
         const celebrating = goalCelebFrame.current > 0;
-        const scoredByThisTeam = (teamSide === 'home') === goalCelebRightSide.current;
+        const scoredByThisTeam = (teamSide === 'home') === goalCelebScoringHome.current;
         const celebrationAction = celebrating
           ? scoredByThisTeam
             ? 'celebrate' as const
@@ -2746,10 +3048,10 @@ function PitchCanvas(props: Props) {
               ? 'shot' as const
               : isPasser
                 ? 'pass' as const
-                : isDefender && (directedShotScene?.outcome === 'save' || directedShotScene?.outcome === 'block')
-                  ? directedShotScene.outcome === 'save' && directedShotScene.event.type === 'save'
+                : isDefender && (poseScene?.outcome === 'save' || poseScene?.outcome === 'block')
+                  ? poseScene.outcome === 'save' && poseScene.event.type === 'save'
                     ? 'catch' as const
-                    : directedShotScene.outcome
+                    : poseScene.outcome
                   : undefined;
         const labelPlacement = resolveLabelPlacement(ground, W, H, cameraTransform);
         drawables.push({
@@ -2779,8 +3081,8 @@ function PitchCanvas(props: Props) {
             dive: keeperDive,
             diveWidthFraction: keeperDrawY,
             lengthFraction: playerState.x,
-            diveTargetWidthFraction: directedShotScene?.target.y,
-            diveTargetLengthFraction: directedShotScene?.target.x,
+            diveTargetWidthFraction: poseScene?.target.y,
+            diveTargetLengthFraction: poseScene?.target.x,
             actionProgress: celebrationAction
               ? celebrationProgress
               : receivingTouch
@@ -2801,7 +3103,10 @@ function PitchCanvas(props: Props) {
           player.slotIndex,
           homeColor,
           'home',
-          isAttHome && player.playerId === ballHolderId,
+          // Nobody has the ball at their feet while a shootout is holding:
+          // the ball is on the spot or in the net, and the phase that would
+          // name a holder belongs to a kick that is over.
+          !shootoutHold && isAttHome && player.playerId === ballHolderId,
         );
       }
       for (const player of visibleAway) {
@@ -2811,7 +3116,7 @@ function PitchCanvas(props: Props) {
           11 + player.slotIndex,
           awayColor,
           'away',
-          !isAttHome && player.playerId === ballHolderId,
+          !shootoutHold && !isAttHome && player.playerId === ballHolderId,
         );
       }
 
@@ -2820,7 +3125,6 @@ function PitchCanvas(props: Props) {
       // already made its decision about both of them: the player coming off
       // is not in it at all, and the one coming on is in it at a slot he has
       // not reached yet.
-      const walkingDebug: Array<{ stateIndex: number; kind: 'leaving' | 'arriving'; frames: number; maxFrames: number; x: number; y: number }> = [];
       for (const figure of walking) {
         const state = playerPosRef.current[figure.stateIndex];
         const to = figure.followState ? { x: state.x, y: state.y } : figure.to;
@@ -2840,14 +3144,6 @@ function PitchCanvas(props: Props) {
           : clamp((figure.maxFrames - figure.frames) / BEAT_WALK_FADE_FRAMES, 0, 1);
         const alpha = Math.min(fadeIn, fadeOut);
         const teamSide = figure.teamSide;
-        walkingDebug.push({
-          stateIndex: figure.stateIndex,
-          kind: figure.kind,
-          frames: figure.frames,
-          maxFrames: figure.maxFrames,
-          x: step.x,
-          y: step.y,
-        });
         drawables.push({
           depth: clamp(step.y, 0, 1),
           draw: () => drawBroadcastPlayer(ctx, {
@@ -2875,7 +3171,10 @@ function PitchCanvas(props: Props) {
         });
       }
 
-      debugStateRef.current = {
+      // Built on demand, not per frame: `render_game_to_text` is the only
+      // reader and it is absent for a normal viewer. The closure keeps this
+      // frame's own bindings, so a reader still sees the frame that drew it.
+      debugFrameBuilderRef.current = () => ({
         coordinateSystem: 'normalized pitch: origin top-left, x right, y down',
         minute,
         playbackMode: livePlaybackMode,
@@ -2900,6 +3199,11 @@ function PitchCanvas(props: Props) {
           focusY: cameraRef.current.focusY / H,
           zoom: cameraRef.current.zoom,
         },
+        rig: viewRigIdRef.current,
+        viewCenterX: viewCenterXRef.current,
+        shootoutBreak,
+        shootoutHold,
+        shootoutScene: shootoutDrawScene?.key ?? null,
         ballHolderId,
         lastTouchPlayerId,
         playback: {
@@ -2920,7 +3224,19 @@ function PitchCanvas(props: Props) {
                 frames: challenge.frames,
               }
             : null,
-          walking: walkingDebug,
+          walking: walking.map(figure => {
+            const state = playerPosRef.current[figure.stateIndex];
+            const to = figure.followState ? { x: state.x, y: state.y } : figure.to;
+            const step = beatWalkStep(figure.from, to, figure.frames, figure.maxFrames);
+            return {
+              stateIndex: figure.stateIndex,
+              kind: figure.kind,
+              frames: figure.frames,
+              maxFrames: figure.maxFrames,
+              x: step.x,
+              y: step.y,
+            };
+          }),
         },
         formations: {
           home: { formation: liveHomeFormation, approach: liveHomeApproach },
@@ -2955,7 +3271,7 @@ function PitchCanvas(props: Props) {
           featured: liveFeaturedPlayerIds.has(player.playerId),
         })),
         rendering: debugStateRef.current.rendering,
-      };
+      });
 
       // ── Ball trail, under everything that stands on the pitch ──
       // Length and brightness follow the ball's speed: a ball rolling to a full
@@ -3008,13 +3324,15 @@ function PitchCanvas(props: Props) {
       const beatScene = beatSceneRef.current;
       if (beatScene && beatScene.beat && beatFrameRef.current > 0) {
         beatFrameRef.current = Math.max(0, beatFrameRef.current - frameScale);
+        const beatLabels = beatLabelsFor(beatScene, homeRoster, awayRoster);
         drawBroadcastBeat(ctx, {
           view,
           frame: beatFrameRef.current,
           beat: beatScene.beat,
           at: beatScene.target,
           teamColor: beatScene.attackingHome ? live.homeColor : live.awayColor,
-          label: beatLabelFor(beatScene, homeRoster, awayRoster),
+          label: beatLabels.primary,
+          secondaryLabel: beatLabels.secondary,
           orientation: orientationRef.current,
         });
         if (beatFrameRef.current === 0) beatSceneRef.current = null;
@@ -3110,6 +3428,8 @@ function PitchCanvas(props: Props) {
     return () => {
       runtime.dispose();
       resizeObserver.disconnect();
+      motionQuery.removeEventListener?.('change', handleMotionPreferenceChange);
+      debugFrameBuilderRef.current = null;
       wakeRenderLoopRef.current = () => undefined;
       if (debugWindow.advanceTime === advanceTime) delete debugWindow.advanceTime;
     };

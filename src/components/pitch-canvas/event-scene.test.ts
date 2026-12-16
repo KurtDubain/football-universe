@@ -260,6 +260,26 @@ describe('event-directed pitch scenes', () => {
     expect(sceneForEvent(saved, 'HOME')?.outcome).toBe('save');
   });
 
+  it('keeps an away shootout kick on the away end', () => {
+    const awayKick: MatchEvent = {
+      ...event('penalty_goal', 'AWAY', 122),
+      playerId: 'away-taker',
+      shootout: {
+        kickNumber: 2,
+        round: 1,
+        teamKickNumber: 1,
+        suddenDeath: false,
+        outcome: 'scored',
+        goalkeeperId: 'home-keeper',
+      },
+    };
+
+    // A real shootout is taken at one end, but `attackingHome` also picks the
+    // roster the actors are looked up in and the 0/11 state offset, so forcing
+    // it sent an away kick to the far goal with the wrong players on the spot.
+    expect(sceneForEvent(awayKick, 'HOME')?.attackingHome).toBe(false);
+  });
+
   it('resolves the real shooter, creator and defender from authoritative event ids', () => {
     const goal: MatchEvent = {
       ...event('goal', 'HOME', 44),

@@ -20,6 +20,11 @@ export interface BroadcastBeatOptions {
   teamColor: string;
   /** Already-resolved player name, or an empty string when the event has none. */
   label: string;
+  /**
+   * The player going off, on a substitution board only. A board that named
+   * only the player coming on left half the event unread.
+   */
+  secondaryLabel?: string;
   orientation?: PitchOrientation;
 }
 
@@ -92,21 +97,26 @@ export function drawBroadcastBeat(
       ctx.rotate(beat === 'red_card' ? 0.13 : -0.09);
     }
 
-    if (label) {
+    if (label || options.secondaryLabel) {
       const fontSize = Math.max(9, unit * 0.52);
       ctx.font = '600 ' + fontSize.toFixed(1) + 'px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
-      const metrics = ctx.measureText(label);
+      const lines = [label, options.secondaryLabel ?? ''].filter(line => line.length > 0);
       const padX = fontSize * 0.5;
-      const plateW = metrics.width + padX * 2;
-      const plateH = fontSize * 1.5;
+      const plateW = Math.max(...lines.map(line => ctx.measureText(line).width)) + padX * 2;
+      // One line keeps the height it always had; a substitution adds a second
+      // line under it rather than doubling the width of one.
+      const lineStep = fontSize * 1.2;
+      const plateH = fontSize * 1.5 + (lines.length - 1) * lineStep;
       ctx.fillStyle = 'rgba(14,16,21,0.86)';
       ctx.fillRect(-plateW / 2, unit * 0.16, plateW, plateH);
       ctx.fillStyle = teamColor;
       ctx.fillRect(-plateW / 2, unit * 0.16, Math.max(2, unit * 0.08), plateH);
       ctx.fillStyle = '#efe9d8';
-      ctx.fillText(label, 0, unit * 0.16 + plateH * 0.24);
+      for (let index = 0; index < lines.length; index += 1) {
+        ctx.fillText(lines[index], 0, unit * 0.16 + fontSize * 1.5 * 0.24 + index * lineStep);
+      }
     }
 
     ctx.restore();

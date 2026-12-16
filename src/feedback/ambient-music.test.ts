@@ -6,6 +6,7 @@ import {
   AMBIENT_MUSIC_TRACKS,
   CEREMONY_MUSIC_SCENES,
   ambientMusicSceneForFinal,
+  ambientMusicSceneForWorldCupStage,
   duckAmbientMusic,
   startAmbientMusic,
   stopAmbientMusic,
@@ -109,6 +110,22 @@ describe('ambient tournament music', () => {
     AudioMock.instances[0].end();
     expect(AudioMock.instances).toHaveLength(1);
     lease.stop();
+  });
+
+  it('loops the World Cup knockout page theme and keeps only the champion cue as one statement', async () => {
+    expect(AMBIENT_MUSIC_TRACKS.world_cup_final.loop).toBe(true);
+    expect(AMBIENT_MUSIC_TRACKS.world_cup_champion.loop).toBe(false);
+
+    const lease = startAmbientMusic('world_cup_final', 'world-cup-page');
+    expect(await lease.started).toBe(true);
+    expect(AudioMock.instances[0].loop).toBe(true);
+    lease.stop();
+  });
+
+  it('picks the World Cup page theme from the tournament stage', () => {
+    expect(ambientMusicSceneForWorldCupStage({ groupStageCompleted: false, completed: false })).toBe('world_cup');
+    expect(ambientMusicSceneForWorldCupStage({ groupStageCompleted: true, completed: false })).toBe('world_cup_final');
+    expect(ambientMusicSceneForWorldCupStage({ groupStageCompleted: true, completed: true })).toBe('world_cup_champion');
   });
 
   it('maps supported tournament finals to their own full themes', () => {

@@ -17,6 +17,14 @@ export interface LiveMomentEmphasis {
   label: string;
   detail?: string;
   playerName?: string;
+  /**
+   * Who set the goal up, while the assist is the event on screen.
+   *
+   * An assist is committed the moment after its goal, so without this the
+   * goal's emphasis would be replaced by nothing and the viewer would lose
+   * the scorer and the scoreline exactly when the move is being explained.
+   */
+  assistName?: string;
 }
 
 function scoresForEvents(events: readonly MatchEvent[], homeTeamId: string): [number, number] {
@@ -47,29 +55,34 @@ function winningTeamId(result: MatchResult): string | null {
   return null;
 }
 
-export function describeLiveEventMoment(
-  result: MatchResult,
-  shownEvents: readonly MatchEvent[],
-  event: MatchEvent | null,
-): LiveMomentEmphasis | null {
-  if (!event) return null;
-  if (event.type === 'red_card') {
-    return { kind: 'red_card', label: '红牌', detail: '比赛局势发生改变', playerName: event.playerName };
+/**
+ * The goal an assist belongs to: the nearest goal before it, in the same
+ * minute and for the same side. Null when the assist has no goal on screen,
+ * which is what a legacy event list without the goal looks like.
+ */
+function goalForAssist(
+  events: readonly MatchEvent[],
+  assist: MatchEvent,
+): MatchEvent | null {
+  const index = events.lastIndexOf(assist);
+  if (index < 0) return null;
+  for (let step = index - 1; step >= 0; step -= 1) {
+    const candidate = events[step];
+    if (candidate.minute !== assist.minute || candidate.teamId !== assist.teamId) continue;
+    if (candidate.type === 'goal' || candidate.type === 'own_goal') return candidate;
   }
-  if (event.type === 'penalty_goal' || event.type === 'penalty_miss') {
-    const outcome = event.type === 'penalty_goal' ? '命中' : '未进';
-    return {
-      kind: 'shootout',
-      label: event.shootout?.suddenDeath ? `突然死亡轮 · ${outcome}` : `点球大战 · ${outcome}`,
-      playerName: event.playerName,
-    };
-  }
-  if (event.type !== 'goal' && event.type !== 'own_goal') return null;
+  return null;
+}
 
-  const eventIndex = shownEvents.lastIndexOf(event);
-  const priorEvents = eventIndex >= 0 ? shownEvents.slice(0, eventIndex) : shownEvents.slice(0, -1);
+function momentForGoal(
+  result: MatchResult,
+  eventsUpToGoal: readonly MatchEvent[],
+  event: MatchEvent,
+): LiveMomentEmphasis | null {
+  const eventIndex = eventsUpToGoal.lastIndexOf(event);
+  const priorEvents = eventIndex >= 0 ? eventsUpToGoal.slice(0, eventIndex) : eventsUpToGoal.slice(0, -1);
   const [beforeHome, beforeAway] = scoresForEvents(priorEvents, result.homeTeamId);
-  const [afterHome, afterAway] = scoresForEvents(shownEvents, result.homeTeamId);
+  const [afterHome, afterAway] = scoresForEvents(eventsUpToGoal, result.homeTeamId);
   const scoringHome = event.teamId === result.homeTeamId;
   const beforeScoring = scoringHome ? beforeHome : beforeAway;
   const beforeOpponent = scoringHome ? beforeAway : beforeHome;
@@ -91,6 +104,35 @@ export function describeLiveEventMoment(
     return { kind: 'turnaround', label: '反超', detail: `${afterHome} - ${afterAway}`, playerName: event.playerName };
   }
   return { kind: 'goal', label: '进球', detail: `${afterHome} - ${afterAway}`, playerName: event.playerName };
+}
+
+export function describeLiveEventMoment(
+  result: MatchResult,
+  shownEvents: readonly MatchEvent[],
+  event: MatchEvent | null,
+): LiveMomentEmphasis | null {
+  if (!event) return null;
+  if (event.type === 'red_card') {
+    return { kind: 'red_card', label: '红牌', detail: '比赛局势发生改变', playerName: event.playerName };
+  }
+  if (event.type === 'penalty_goal' || event.type === 'penalty_miss') {
+    const outcome = event.type === 'penalty_goal' ? '命中' : '未进';
+    return {
+      kind: 'shootout',
+      label: event.shootout?.suddenDeath ? `突然死亡轮 · ${outcome}` : `点球大战 · ${outcome}`,
+      playerName: event.playerName,
+    };
+  }
+  if (event.type === 'assist') {
+    const goalEvent = goalForAssist(shownEvents, event);
+    if (!goalEvent) return null;
+    const goalIndex = shownEvents.lastIndexOf(goalEvent);
+    const moment = momentForGoal(result, shownEvents.slice(0, goalIndex + 1), goalEvent);
+    return moment ? { ...moment, assistName: event.playerName } : null;
+  }
+  if (event.type !== 'goal' && event.type !== 'own_goal') return null;
+
+  return momentForGoal(result, shownEvents, event);
 }
 
 export function describeFinalMoment(result: MatchResult): LiveMomentEmphasis {

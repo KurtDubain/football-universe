@@ -28,6 +28,15 @@ export interface EventScene {
   outcome: SceneOutcome;
   /** Set only when `outcome` is `beat`. */
   beat?: BeatKind;
+  /**
+   * The ball came off the frame, and the match data says so.
+   *
+   * Only a penalty shootout records a woodwork hit, so this is set from
+   * `shootout.outcome` and never from where a miss happens to be drawn. A
+   * miss in open play has no such fact: it can finish just outside a post,
+   * but it cannot claim to have hit one.
+   */
+  woodwork?: boolean;
   target: { x: number; y: number };
   seed: number;
 }
@@ -102,6 +111,20 @@ function missSpread(seed: number): number {
   return 0.13 + within * 0.05;
 }
 
+/**
+ * How wide of the middle of the goal a miss finishes.
+ *
+ * Open play has no woodwork fact, so it keeps the three-way spread. A
+ * shootout kick does have one: a kick the data calls `woodwork` has to finish
+ * on the frame, and a kick it calls `off_target` must not, or the picture
+ * would contradict the sound and the result.
+ */
+function missOffset(seed: number, onTheFrame: boolean, wide: boolean): number {
+  if (onTheFrame) return POST_HALF_SPAN + 0.002 + seededRand(seed + 6) * (WOODWORK_BAND - 0.002);
+  if (wide) return 0.13 + seededRand(seed + 6) * 0.05;
+  return missSpread(seed);
+}
+
 export function sceneForEvent(event: MatchEvent, homeTeamId: string, ordinal?: number): EventScene | null {
   const key = `${ordinal ?? 'direct'}:${event.minute}:${event.type}:${event.teamId}:${event.playerId ?? ''}`;
 
@@ -123,9 +146,21 @@ export function sceneForEvent(event: MatchEvent, homeTeamId: string, ordinal?: n
 
   if (!isShotEvent(event) && event.type !== 'corner' && event.type !== 'free_kick') return null;
 
+  // A shootout is taken at one end in real football, and forcing that here was
+  // tried: `attackingHome` is not only "which goal" — the sequence machinery
+  // reads it as "which team's players", through the 0/11 state offset and the
+  // roster the actors are looked up in. Forcing it sent an away kick to the
+  // right-hand goal with the home players standing on the spot and the real
+  // taker left where he was, out of frame. Separating direction from team
+  // would mean threading a second flag through sequence.ts and every consumer
+  // of it, so the ends keep alternating and the camera is what holds still.
   const attackingHome = eventAttacksForHome(event, homeTeamId);
   const outcome = outcomeFor(event);
   const seed = hashText(key);
+  // The shootout is the one place the match data says whether a miss hit the
+  // frame, so the picture has to follow it rather than roll its own.
+  const authoritativeWoodwork = event.shootout?.outcome === 'woodwork';
+  const authoritativeWide = event.shootout?.outcome === 'off_target';
   // A goal ends up in the net. The net back sits 2 m beyond the goal line at
   // u = 1.019 and the canvas leaves 10 px of surround past the line at 510,
   // so 1.01 is halfway into the goal and still on screen. Saves and blocks keep
@@ -147,7 +182,7 @@ export function sceneForEvent(event: MatchEvent, homeTeamId: string, ordinal?: n
     // Outside the post (the goal mouth spans 0.446-0.554) and spread across
     // the three kinds of miss, so repeated misses do not all trace the same
     // line and some of them come off the frame.
-    ? 0.5 + (seededRand(seed + 1) > 0.5 ? 1 : -1) * missSpread(seed)
+    ? 0.5 + (seededRand(seed + 1) > 0.5 ? 1 : -1) * missOffset(seed, authoritativeWoodwork, authoritativeWide)
     : outcome === 'block'
       ? 0.46 + seededRand(seed + 2) * 0.08
       // A saved shot is on target: the keeper reached a ball that was going
@@ -170,6 +205,7 @@ export function sceneForEvent(event: MatchEvent, homeTeamId: string, ordinal?: n
     event,
     attackingHome,
     outcome,
+    ...(authoritativeWoodwork ? { woodwork: true } : {}),
     target: { x: attackGoalX, y: targetY },
     seed,
   };

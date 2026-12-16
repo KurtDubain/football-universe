@@ -13,13 +13,38 @@ import type { AmbientMusicScene } from './ambient-music';
 export const LEAGUE_BED_SCENE: AmbientMusicScene = 'league_season';
 
 /**
- * Where the season desk lives.
+ * The season desk and the browsing pages that belong to the same club world.
  *
- * Deliberately short. The bed is for sitting in front of the table and the
- * calendar, not for following the viewer into the transfer market.
+ * Settings, the custom-team editor and every cup page are left out on purpose:
+ * a cup page already owns its own theme, and configuration is not a place to
+ * linger. The detail routes are prefixes because their ids vary.
  */
+const LEAGUE_BED_ROUTES: ReadonlySet<string> = new Set([
+  '/',
+  '/calendar',
+  '/teams',
+  '/players',
+  '/coaches',
+  '/history',
+  '/chronicle',
+  '/legends',
+  '/transfers',
+  '/market',
+  '/memorable',
+  '/search',
+  '/compare',
+]);
+
+const LEAGUE_BED_ROUTE_PREFIXES: readonly string[] = [
+  '/league/',
+  '/team/',
+  '/player/',
+  '/coach/',
+];
+
 export function isLeagueBedRoute(pathname: string): boolean {
-  return pathname === '/' || pathname === '/calendar' || pathname.startsWith('/league/');
+  if (LEAGUE_BED_ROUTES.has(pathname)) return true;
+  return LEAGUE_BED_ROUTE_PREFIXES.some(prefix => pathname.startsWith(prefix));
 }
 
 /** Windows where the league itself is the story, rather than a cup. */

@@ -770,14 +770,19 @@ export function drawBroadcastStadium(
   const stripCount = 12;
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
+  // Every strip is the same glow at a different x, so one gradient serves all
+  // twelve: a gradient is placed by the transform in force when it is filled,
+  // so translating to each strip paints exactly what twelve gradients painted.
+  const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, glowRadius);
+  glow.addColorStop(0, 'rgba(206,226,255,0.3)');
+  glow.addColorStop(0.45, 'rgba(206,226,255,0.08)');
+  glow.addColorStop(1, 'rgba(206,226,255,0)');
+  ctx.fillStyle = glow;
   for (let index = 0; index < stripCount; index++) {
     const x = standLeft + ((index + 0.5) * span) / stripCount;
-    const glow = ctx.createRadialGradient(x, stripY, 0, x, stripY, glowRadius);
-    glow.addColorStop(0, 'rgba(206,226,255,0.3)');
-    glow.addColorStop(0.45, 'rgba(206,226,255,0.08)');
-    glow.addColorStop(1, 'rgba(206,226,255,0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(x - glowRadius, stripY - glowRadius, glowRadius * 2, glowRadius * 2);
+    ctx.translate(x, stripY);
+    ctx.fillRect(-glowRadius, -glowRadius, glowRadius * 2, glowRadius * 2);
+    ctx.translate(-x, -stripY);
   }
 
   // The crowd brightens with the noise it is making. A flat wash rather than

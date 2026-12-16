@@ -107,7 +107,9 @@ export const AMBIENT_MUSIC_TRACKS: Readonly<Record<AmbientMusicScene, AmbientMus
   southern_cup: { sources: [southernCupThemeUrl], loop: true, gain: 0.39, rotate: false },
   eastern_cup: { sources: [easternCupThemeUrl], loop: true, gain: 0.35, rotate: false },
   world_cup: { sources: [worldCupThemeUrl], loop: true, gain: 0.34, rotate: false },
-  world_cup_final: { sources: [worldCupFinalUrl], loop: false, gain: 0.36, rotate: false },
+  // The knockout stage is a page theme as much as the group stage is, so it
+  // loops until the edition is over. Only the champion cue is one statement.
+  world_cup_final: { sources: [worldCupFinalUrl], loop: true, gain: 0.36, rotate: false },
   world_cup_champion: { sources: [worldCupChampionUrl], loop: false, gain: 0.41, rotate: false },
   // A ceremony cue is one statement under a page that waits to be turned, so
   // none of them loops and none of them rotates: when it lands, it is over.
@@ -116,6 +118,24 @@ export const AMBIENT_MUSIC_TRACKS: Readonly<Record<AmbientMusicScene, AmbientMus
   world_cup_opening: { sources: [worldCupOpeningUrl], loop: false, gain: 0.32, rotate: false },
   world_cup_closing: { sources: [worldCupClosingUrl], loop: false, gain: 0.31, rotate: false },
 };
+
+export interface WorldCupStageState {
+  groupStageCompleted: boolean;
+  completed: boolean;
+}
+
+/**
+ * The World Cup page's theme follows the tournament itself: group stage, then
+ * the knockout rounds (including a final still waiting to be played), then the
+ * champion cue once the edition is over. Read from the cup state, never from
+ * what the page happens to say.
+ */
+export function ambientMusicSceneForWorldCupStage(
+  stage: Pick<WorldCupStageState, 'groupStageCompleted' | 'completed'>,
+): AmbientMusicScene {
+  if (stage.completed) return 'world_cup_champion';
+  return stage.groupStageCompleted ? 'world_cup_final' : 'world_cup';
+}
 
 export function ambientMusicSceneForFinal(
   competitionType: CompetitionType,

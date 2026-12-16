@@ -97,15 +97,41 @@ export function useTournamentMusicSession(): TournamentMusicSessionSnapshot {
   return useSyncExternalStore(subscribe, getTournamentMusicSession, getTournamentMusicSession);
 }
 
-export function selectTournamentMusic(scene: AmbientMusicScene, seasonNumber: number): void {
+export interface TournamentMusicSelectionOptions {
+  /**
+   * Whether selecting this scene also asks for playback. Defaults to true;
+   * a page whose tournament is not actually being played passes false so it
+   * identifies itself without claiming a soundtrack the season has not earned.
+   */
+  autoPlay?: boolean;
+}
+
+export function selectTournamentMusic(
+  scene: AmbientMusicScene,
+  seasonNumber: number,
+  options: TournamentMusicSelectionOptions = {},
+): void {
+  const autoPlay = options.autoPlay ?? true;
   const contextChanged = state.scene !== scene || state.originSeason !== seasonNumber;
   state.scene = scene;
   state.originSeason = seasonNumber;
   if (contextChanged || state.status === 'idle' || state.status === 'ended') {
     // An idle bed stays quiet when the context comes back: silence was the
     // point of fading out, and only the viewer gets to undo it.
-    state.desired = !state.manuallyPaused && !state.idlePaused;
+    state.desired = autoPlay && !state.manuallyPaused && !state.idlePaused;
     state.status = state.desired ? 'starting' : 'paused';
+    state.revision++;
+  } else if (
+    autoPlay
+    && !state.manuallyPaused
+    && !state.idlePaused
+    && !state.desired
+    && state.status === 'paused'
+  ) {
+    // The same scene became playable again (a tournament opened while its page
+    // was still on screen). A pause the viewer asked for stays untouched.
+    state.desired = true;
+    state.status = 'starting';
     state.revision++;
   }
   emit();

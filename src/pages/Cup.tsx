@@ -12,7 +12,11 @@ import { EmptyState, PageHeader, PageShell } from '../components/ui';
 import { applyVenuePolicy } from '../engine/competitions/venue-policy';
 import worldCupArtwork from '../assets/visual/match-opener-world-v1.webp';
 import TournamentMusicControl, { type TournamentMusicTone } from '../components/TournamentMusicControl';
-import type { AmbientMusicScene } from '../feedback/ambient-music';
+import {
+  ambientMusicSceneForWorldCupStage,
+  type AmbientMusicScene,
+} from '../feedback/ambient-music';
+import { TOURNAMENT_MUSIC_META } from '../feedback/tournament-music-meta';
 import { BracketView, CupTeamTag as TeamTag } from '../components/CupBracket';
 import type { TieClickHandler, TieLegClickContext } from '../components/cup-bracket-model';
 
@@ -205,7 +209,7 @@ function WorldCupView({ cup, editions, seasonNumber, tb, ts, musicEnabled, onCli
           tb={tb}
           active
           musicEnabled={musicEnabled}
-          musicScene={cup.completed ? 'world_cup_champion' : 'world_cup'}
+          musicScene={ambientMusicSceneForWorldCupStage(cup)}
           statusLabel={cup.completed ? '本届已结束' : cup.groupStageCompleted ? '淘汰赛进行中' : '小组赛进行中'}
         />
       )}
@@ -258,6 +262,7 @@ function WorldCupInactive({ editions, seasonNumber, musicEnabled, tb }: {
           tb={tb}
           active={Boolean(current)}
           musicEnabled={Boolean(current) && musicEnabled}
+          autoPlay={false}
           statusLabel={current ? '等待开幕' : undefined}
         />
       )}
@@ -273,7 +278,7 @@ function WorldCupInactive({ editions, seasonNumber, musicEnabled, tb }: {
   );
 }
 
-function WorldCupHostFeature({ hostTeamId, seasonNumber, playbackSeasonNumber, hostResult, tb, active, musicEnabled, musicScene = 'world_cup', statusLabel }: {
+function WorldCupHostFeature({ hostTeamId, seasonNumber, playbackSeasonNumber, hostResult, tb, active, musicEnabled, musicScene = 'world_cup', autoPlay = true, statusLabel }: {
   hostTeamId: string;
   seasonNumber?: number;
   playbackSeasonNumber: number;
@@ -281,7 +286,8 @@ function WorldCupHostFeature({ hostTeamId, seasonNumber, playbackSeasonNumber, h
   tb: Record<string, TeamBase>;
   active: boolean;
   musicEnabled: boolean;
-  musicScene?: 'world_cup' | 'world_cup_champion';
+  musicScene?: AmbientMusicScene;
+  autoPlay?: boolean;
   statusLabel?: string;
 }) {
   const host = tb[hostTeamId];
@@ -305,10 +311,11 @@ function WorldCupHostFeature({ hostTeamId, seasonNumber, playbackSeasonNumber, h
           {active && (
             <TournamentMusicControl
               scene={musicScene}
-              label="世界杯主题"
+              label={TOURNAMENT_MUSIC_META[musicScene].label}
               tone="emerald"
               seasonNumber={playbackSeasonNumber}
               enabled={musicEnabled}
+              autoPlay={autoPlay}
               testId="world-cup-music-toggle"
             />
           )}
@@ -351,7 +358,7 @@ function WorldCupEditionHistory({ editions, tb }: { editions: WorldCupEdition[];
   );
 }
 
-function CupHeader({ type, title, description, winnerId, seasonNumber, tb, musicEnabled = true }: {
+function CupHeader({ type, title, description, winnerId, seasonNumber, tb, musicEnabled = true, autoPlay = true }: {
   type: CompetitionIdentityKey;
   title: string;
   description: string;
@@ -359,6 +366,7 @@ function CupHeader({ type, title, description, winnerId, seasonNumber, tb, music
   seasonNumber: number;
   tb: Record<string, TeamBase>;
   musicEnabled?: boolean;
+  autoPlay?: boolean;
 }) {
   const theme = CUP_THEME_CONFIG[type];
   return (
@@ -377,6 +385,7 @@ function CupHeader({ type, title, description, winnerId, seasonNumber, tb, music
               tone={theme.tone}
               seasonNumber={seasonNumber}
               enabled={musicEnabled}
+              autoPlay={autoPlay}
             />
           )}
           {winnerId && <WinnerBadge teamId={winnerId} tb={tb} type={type} />}
@@ -396,7 +405,7 @@ function InactiveCup({ type, title, description, seasonNumber, tb, musicEnabled 
 }) {
   return (
     <>
-      <CupHeader type={type} title={title} description="周期赛事" seasonNumber={seasonNumber} tb={tb} musicEnabled={musicEnabled} />
+      <CupHeader type={type} title={title} description="周期赛事" seasonNumber={seasonNumber} tb={tb} musicEnabled={musicEnabled} autoPlay={false} />
       <EmptyState icon={<CompetitionMark type={type} size={44} />} title="本赛季未举办" description={description} />
     </>
   );

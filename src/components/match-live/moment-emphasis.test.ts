@@ -40,4 +40,36 @@ describe('live moment emphasis', () => {
     expect(describeFinalMoment(result([], { competitionType: 'league_cup', roundLabel: 'SF' })).kind).toBe('advance');
     expect(describeFinalMoment(result([], { competitionType: 'league_cup', roundLabel: 'Final' })).kind).toBe('champion');
   });
+
+  it('keeps the goal on screen while its assist is the event being shown', () => {
+    const scored = goal(30, 'home', '射手');
+    const assist: MatchEvent = {
+      minute: 30, teamId: 'home', type: 'assist', playerName: '组织者', description: '送出助攻',
+    };
+    const match = result([scored, assist]);
+    const shown = [scored, assist];
+    expect(describeLiveEventMoment(match, shown, assist)).toMatchObject({
+      kind: 'goal',
+      playerName: '射手',
+      assistName: '组织者',
+      detail: '1 - 0',
+    });
+  });
+
+  it('reads the goal as it stood when it went in, not as the list has grown since', () => {
+    const opener = goal(20, 'away');
+    const equalizer = goal(70, 'home', '射手');
+    const assist: MatchEvent = {
+      minute: 70, teamId: 'home', type: 'assist', playerName: '组织者', description: '送出助攻',
+    };
+    const match = result([opener, equalizer, assist], { homeGoals: 1, awayGoals: 1 });
+    expect(describeLiveEventMoment(match, [opener, equalizer, assist], assist)?.kind).toBe('equalizer');
+  });
+
+  it('draws nothing for an assist with no goal of its own on screen', () => {
+    const orphan: MatchEvent = {
+      minute: 30, teamId: 'home', type: 'assist', playerName: '组织者', description: '送出助攻',
+    };
+    expect(describeLiveEventMoment(result([orphan]), [orphan], orphan)).toBeNull();
+  });
 });

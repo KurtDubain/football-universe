@@ -32,6 +32,15 @@ const SET_PIECE_DELIVERY_CEILING_MPS = 20;
 export const SET_PIECE_SETUP_FRAMES = 90;
 
 /**
+ * Where a penalty is struck from, as a fraction of the pitch length.
+ *
+ * The geometric spot is 11 m out; this is the point the penalty phase uses as
+ * its source, and the shootout wait puts the ball on the same point so the
+ * kick starts without the ball moving.
+ */
+export const PENALTY_SOURCE_X = 0.88;
+
+/**
  * How far from their mark a set-piece actor is staged when the scene loads.
  *
  * A dead ball is awarded at the end of a scene that can be anywhere on the
@@ -116,7 +125,7 @@ export function generateSetPieceSequence(
         swerve: (r(34) - 0.5) * 0.25,
         intercepted: false,
         setPiece: 'penalty',
-        sourceOverride: { x: options.attackingHome ? 0.88 : 0.12, y: 0.5 },
+        sourceOverride: { x: options.attackingHome ? PENALTY_SOURCE_X : 1 - PENALTY_SOURCE_X, y: 0.5 },
       }],
     };
   }

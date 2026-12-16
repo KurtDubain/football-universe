@@ -126,6 +126,34 @@ describe('tournament music session', () => {
     });
   });
 
+  it('selects a cup that is not being played without starting it, until the viewer asks', () => {
+    selectTournamentMusic('mainland_cup', 5, { autoPlay: false });
+    expect(getTournamentMusicSession()).toMatchObject({
+      scene: 'mainland_cup',
+      desired: false,
+      status: 'paused',
+      manuallyPaused: false,
+    });
+
+    playTournamentMusic();
+    expect(getTournamentMusicSession()).toMatchObject({ desired: true, status: 'starting' });
+  });
+
+  it('starts an automatically selected scene once it becomes playable, unless the viewer paused it', () => {
+    selectTournamentMusic('mainland_cup', 5, { autoPlay: false });
+    selectTournamentMusic('mainland_cup', 5);
+    expect(getTournamentMusicSession()).toMatchObject({ desired: true, status: 'starting' });
+
+    pauseTournamentMusic();
+    selectTournamentMusic('super_cup', 5);
+    expect(getTournamentMusicSession()).toMatchObject({
+      scene: 'super_cup',
+      desired: false,
+      status: 'paused',
+      manuallyPaused: true,
+    });
+  });
+
   it('never overrides a pause the viewer asked for', () => {
     selectTournamentMusic('league_season', 4);
     pauseTournamentMusic();
