@@ -38,6 +38,42 @@ describe('pitch possession sequences', () => {
     }
   });
 
+  it('delivers a set piece where the set piece is aimed, not where its receiver was', () => {
+    const delivery: PassPhase = {
+      passerIdx: 6,
+      receiverIdx: 10,
+      attackingHome: false,
+      kind: 'pass',
+      duration: 192,
+      hold: 24,
+      arc: 0.92,
+      intercepted: false,
+      setPiece: 'corner',
+      releaseDelayFrames: 160,
+      sourceOverride: { x: 0.035, y: 0.055 },
+      targetOverride: { x: 0.11, y: 0.39 },
+      speedCeilingMps: 20,
+    };
+    // The retarget runs before the staging walks the box into place, so this
+    // is where the nominal receiver was standing when the previous scene
+    // ended — 35 m from the goal the corner was supposed to be crossed into.
+    const aimed = retargetPassToReceiver(delivery, { x: 0.36, y: 0.42 }, {
+      teammates: Array.from({ length: 11 }, () => ({ x: 0.36, y: 0.42 })),
+      ball: { x: 0.035, y: 0.055 },
+    });
+
+    expect(aimed.targetOverride).toEqual({ x: 0.11, y: 0.39 });
+    expect(aimed.receiverIdx).toBe(10);
+    // The setup window and the run-up are the release delay and do not move.
+    expect(aimed.releaseDelayFrames).toBe(160);
+    // ...but the flight follows the distance the ball actually travels: the
+    // plan's 32 frames would cross 24 m at forty-five metres a second.
+    const metres = Math.hypot((0.11 - 0.035) * 105, (0.39 - 0.055) * 68);
+    const flightSeconds = (aimed.duration - 160) / 60;
+    expect(metres / flightSeconds).toBeLessThan(20);
+    expect(metres / flightSeconds).toBeGreaterThan(10);
+  });
+
   it('still pulls an open-play shot back to the striker taking it', () => {
     const origin = { x: 0.88, y: 0.42 };
     const phase = shotPhase({ sourceOverride: origin });

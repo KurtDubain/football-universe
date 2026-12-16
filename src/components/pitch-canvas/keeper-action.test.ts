@@ -4,10 +4,14 @@ import {
   IDLE_DIVE,
   KEEPER_REACH,
   KEEPER_SET_SPAN,
+  POST_HALF_SPAN,
+  WOODWORK_BAND,
+  hitsWoodwork,
   keeperCanReach,
   keeperDivePlan,
   keeperSetPosition,
   keeperKitColor,
+  keeperWatchesShot,
   kitColorDistance,
 } from './keeper-action';
 
@@ -173,5 +177,21 @@ describe('keeper kit', () => {
 
   it('falls back to a readable colour when the kit is not a hex', () => {
     expect(keeperKitColor('rebeccapurple', '#1a4b9c')).toBe('#7dd3fc');
+  });
+});
+describe('woodwork and watched shots', () => {
+  it('calls a ball that finishes just outside a post off the woodwork', () => {
+    expect(hitsWoodwork(CENTRE + POST_HALF_SPAN + 0.004)).toBe(true);
+    expect(hitsWoodwork(CENTRE - POST_HALF_SPAN - 0.004)).toBe(true);
+    // Inside the frame is on target, and well beyond it is simply wide.
+    expect(hitsWoodwork(CENTRE + POST_HALF_SPAN - 0.002)).toBe(false);
+    expect(hitsWoodwork(CENTRE + POST_HALF_SPAN + WOODWORK_BAND + 0.01)).toBe(false);
+  });
+
+  it('sends a keeper after a miss near a post and leaves them watching a wide one', () => {
+    expect(keeperWatchesShot(CENTRE + POST_HALF_SPAN + 0.01)).toBe(false);
+    expect(keeperWatchesShot(CENTRE + 0.15)).toBe(true);
+    // A save is always inside the mouth, so this never suppresses one.
+    expect(keeperWatchesShot(CENTRE + GOAL_MOUTH_SPAN / 2)).toBe(false);
   });
 });

@@ -10,6 +10,7 @@ import { playGameFeedback, playUiFeedback, unlockGameAudio } from '../feedback/g
 import {
   createMatchSoundscape,
   isPresentationSequencedSoundEvent,
+  shouldWhistleForBeat,
   type MatchSoundscape,
 } from '../feedback/match-soundscape';
 import type {
@@ -33,6 +34,7 @@ import {
 import LiveCommentaryFeed from './match-live/LiveCommentaryFeed';
 import ShootoutTracker from './match-live/ShootoutTracker';
 import { useMatchPlaybackController } from './match-live/use-match-playback-controller';
+import { requiresPresentationCommit } from './match-live/playback-state';
 import {
   matchOpenerArtworkForCompetition,
   matchOpenerKindForCompetition,
@@ -114,6 +116,7 @@ function MatchLiveSession({ result, teamBases, onClose, featured = false }: Prop
     skip,
   } = useMatchPlaybackController({ result, openerVisible: showOpener });
   const soundscapeRef = useRef<MatchSoundscape | null>(null);
+  const lastWhistledBeatIdRef = useRef<string | null>(null);
   const previousPhaseRef = useRef(playback.phase);
   const [matchMusicHoldOwner] = useState(() => `match-live-${result.fixtureId}`);
   const closeTimerRef = useRef<number | null>(null);
@@ -253,8 +256,14 @@ function MatchLiveSession({ result, teamBases, onClose, featured = false }: Prop
   ]);
 
   const handlePresentationCue = useCallback((cue: MatchPresentationCue) => {
-    commitPresentationCue(cue);
+    // A cue for an event the playback is not waiting on cannot commit, so it
+    // must not make a sound either: the picture would announce a goal the
+    // score never counted. Beats are exempt — the clock commits those.
+    const commits = !requiresPresentationCommit(cue.event)
+      || (pendingPresentationEvent !== null && pendingPresentationEvent === cue.event);
+    if (commits) commitPresentationCue(cue);
     if (!feedbackPreferences.soundEnabled || locallyMuted || !pageVisible || showOpener) return;
+    if (!commits) return;
     const soundscape = soundscapeRef.current;
     soundscape?.playPresentation(cue);
   }, [
@@ -262,6 +271,7 @@ function MatchLiveSession({ result, teamBases, onClose, featured = false }: Prop
     feedbackPreferences.soundEnabled,
     locallyMuted,
     pageVisible,
+    pendingPresentationEvent,
     showOpener,
   ]);
 
@@ -309,6 +319,22 @@ function MatchLiveSession({ result, teamBases, onClose, featured = false }: Prop
     locallyMuted,
     playback.flashEvent,
     playback.flashVersion,
+  ]);
+
+  useEffect(() => {
+    if (!shouldWhistleForBeat(routineBeat, lastWhistledBeatIdRef.current) || !routineBeat) return;
+    // Consume the beat even when the sound gate is closed: re-enabling sound
+    // during the same beat must not blow a late whistle for a foul that already
+    // happened, and re-renders must not repeat it.
+    lastWhistledBeatIdRef.current = routineBeat.id;
+    if (!feedbackPreferences.soundEnabled || locallyMuted || !pageVisible || showOpener) return;
+    soundscapeRef.current?.playStoppageWhistle();
+  }, [
+    feedbackPreferences.soundEnabled,
+    locallyMuted,
+    pageVisible,
+    routineBeat,
+    showOpener,
   ]);
 
   useEffect(() => {

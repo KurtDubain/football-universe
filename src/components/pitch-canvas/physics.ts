@@ -387,6 +387,23 @@ export interface PostShotBallInput {
   progress: number;
   seed: number;
   held?: boolean;
+  /**
+   * Whether a miss came off the woodwork rather than past it.
+   *
+   * The simulation only says the shot did not go in; the presentation target
+   * decides whether it clipped a post, and a ball off the frame comes back
+   * out the way it came instead of carrying on over the line.
+   */
+  woodwork?: boolean;
+  /**
+   * Where the body the ball came off was standing, in the same drawing space
+   * as `target`.
+   *
+   * A parry goes the way the keeper was already going — outward, past the
+   * dive — so the spill direction follows the body instead of a coin toss.
+   * Left undefined, or level with the contact point, the seeded side is used.
+   */
+  bodyY?: number;
 }
 
 /**
@@ -398,6 +415,11 @@ export function computePostShotBallPosition(input: PostShotBallInput): BallCompu
   const progress = clamp(input.progress, 0, 1);
   const travel = 1 - (1 - progress) * (1 - progress);
   const attackDirection = input.attackingHome ? 1 : -1;
+  const sideDirection = (() => {
+    const offset = input.bodyY === undefined ? 0 : input.target.y - input.bodyY;
+    if (Math.abs(offset) > 1) return offset > 0 ? 1 : -1;
+    return seededRand(input.seed + 211) < 0.5 ? -1 : 1;
+  })();
   if (input.outcome === 'save' && input.held) {
     return {
       bx: input.target.x - attackDirection * 3 * travel,
@@ -406,7 +428,16 @@ export function computePostShotBallPosition(input: PostShotBallInput): BallCompu
       spinDelta: 0.16 * (1 - progress),
     };
   }
-  const sideDirection = seededRand(input.seed + 211) < 0.5 ? -1 : 1;
+  if (input.outcome === 'miss' && input.woodwork) {
+    // Off the post: the ball comes back out into the field, keeping the pace
+    // it arrived with and taking the angle the frame gave it.
+    return {
+      bx: input.target.x - attackDirection * 30 * travel,
+      by: input.target.y + sideDirection * 9 * travel,
+      arcLift: bouncingLift(progress, 6),
+      spinDelta: 0.7 + (1 - progress) * 0.4,
+    };
+  }
   // A miss keeps travelling across the face of goal rather than straight on.
   // Sending it further downfield parked the ball roughly 5 m outside the pitch
   // in the dark surround, where it sat until the next phase began. The goal
@@ -778,6 +809,7 @@ export function updatePlayerPositions(
   motionClock = 0,
   releaseProgress = 1,
   stepScale = 1,
+  setPieceRunProgress = 1,
 ): void {
   const isAttHome = currentPhase.attackingHome;
   const defendingHome = !isAttHome;
@@ -807,7 +839,7 @@ export function updatePlayerPositions(
     let targetX_n = slot.x;
     let targetY_n = slot.y;
     const setPieceTarget = setPiecePlayerTarget(
-      i, isHomeTeam, slot.role, currentPhase, formation, releaseProgress,
+      i, isHomeTeam, slot.role, currentPhase, formation, releaseProgress, setPieceRunProgress,
     );
 
     // ── Tactical adjustments ──

@@ -32,6 +32,41 @@ export const GOAL_MOUTH_SPAN = 7.32 / 68;
  */
 export const KEEPER_REACH = 2.6 / 7.32;
 
+/** Half the goal mouth, as a pitch-width fraction: where the centre of a post is. */
+export const POST_HALF_SPAN = GOAL_MOUTH_SPAN / 2;
+
+/**
+ * How far beyond a post a ball can finish and still have come off the woodwork.
+ *
+ * A post is 12 cm wide, so this is about half a metre of "it clipped the frame
+ * and went out" rather than a ball that simply missed everything. The miss
+ * target is presentation data — the simulation only says the shot did not go
+ * in — so the renderer is free to draw some of them off the frame.
+ */
+export const WOODWORK_BAND = 0.008;
+
+/** Whether a shot finishing at this width came off the post or the bar's post. */
+export function hitsWoodwork(targetY: number): boolean {
+  const offset = Math.abs(targetY - 0.5);
+  return offset > POST_HALF_SPAN && offset <= POST_HALF_SPAN + WOODWORK_BAND;
+}
+
+/**
+ * How many mouth widths from the middle of the goal a shot can finish and
+ * still be worth a keeper leaving their feet for.
+ *
+ * Past this the ball is going wide enough that a keeper watches it go, which
+ * is what they actually do with a shot that misses by three metres. Diving at
+ * those made every miss look like a beaten keeper and every wide shot like a
+ * save that failed.
+ */
+export const KEEPER_WATCH_SPAN = 1;
+
+/** Whether a shot finishing at this width is one the keeper simply watches go. */
+export function keeperWatchesShot(targetY: number, mouthSpan = GOAL_MOUTH_SPAN): boolean {
+  return Math.abs(targetY - 0.5) / mouthSpan > KEEPER_WATCH_SPAN;
+}
+
 /**
  * How far off the middle of the goal a keeper may set themselves, as a
  * fraction of the pitch width.

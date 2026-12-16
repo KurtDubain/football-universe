@@ -40,6 +40,27 @@ export type MatchSoundCue =
 export type MatchSoundEmphasis = 'equalizer' | 'turnaround' | 'late_winner';
 export type MatchStageOutcome = 'standard' | 'advance' | 'champion';
 
+export const STOPPAGE_WHISTLE_CUE = 'stoppage_whistle';
+
+/** The minimum a routine beat needs for the stoppage whistle decision. */
+export interface WhistleBeatLike {
+  id: string;
+  kind: string;
+}
+
+/**
+ * Whether a routine beat warrants the stoppage whistle.
+ *
+ * Only a foul stops play, and each beat is a single moment: a re-render of
+ * the same beat must not blow the whistle a second time.
+ */
+export function shouldWhistleForBeat(
+  beat: WhistleBeatLike | null | undefined,
+  lastWhistledId: string | null | undefined,
+): boolean {
+  return Boolean(beat && beat.kind === 'foul' && beat.id !== lastWhistledId);
+}
+
 export interface MatchAtmosphereSnapshot {
   minute: number;
   maxMinute: number;
@@ -57,6 +78,7 @@ export interface MatchSoundscape {
   playEvent: (event: MatchEvent) => void;
   playPresentation: (cue: MatchPresentationCue) => void;
   playBallTouch: (cue: MatchBallTouchCue) => void;
+  playStoppageWhistle: () => void;
   playEmphasis: (emphasis: MatchSoundEmphasis) => void;
   playStage: (stage: 'halftime' | 'extra_time' | 'shootout' | 'fulltime', outcome?: MatchStageOutcome) => void;
   setMuted: (muted: boolean) => void;
@@ -144,6 +166,54 @@ export function computeCrowdIntensity(
   const closeMatch = Math.abs(snapshot.homeScore - snapshot.awayScore) <= 1;
   const lateTension = closeMatch ? clamp((progress - 0.55) / 0.45) * 0.34 : 0;
   return clamp(0.24 + prestige * 0.42 + progress * 0.12 + lateTension, 0.16, 1);
+}
+
+/** How long a goal keeps the stand bed above its normal level. */
+export const GOAL_AFTERGLOW_SECONDS = 9;
+/** Extra bed intensity at the instant a goal goes in, before it decays. */
+export const GOAL_AFTERGLOW_LIFT = 0.34;
+/** Extra bed intensity at maximum presentation danger. */
+export const CROWD_DANGER_LIFT = 0.2;
+
+export interface CrowdBedState {
+  /** Presentation danger from the pitch, 0..1. */
+  danger?: number;
+  /** Seconds since the last goal cue, or null when no goal has been played. */
+  secondsSinceGoal?: number | null;
+}
+
+/**
+ * The goal's lift on the stand bed, decaying back to zero over the afterglow.
+ *
+ * Full at the goal, gone by `GOAL_AFTERGLOW_SECONDS`, and eased out so the
+ * sound falls away rather than switching off. Pure, so a test can measure the
+ * curve without an audio device.
+ */
+export function goalAfterglowLift(secondsSinceGoal: number | null): number {
+  if (secondsSinceGoal === null || !Number.isFinite(secondsSinceGoal)) return 0;
+  if (secondsSinceGoal <= 0) return GOAL_AFTERGLOW_LIFT;
+  if (secondsSinceGoal >= GOAL_AFTERGLOW_SECONDS) return 0;
+  const remaining = 1 - secondsSinceGoal / GOAL_AFTERGLOW_SECONDS;
+  return GOAL_AFTERGLOW_LIFT * remaining * remaining;
+}
+
+/**
+ * The bed's target intensity from the match clock, the pitch's danger and
+ * how recently a goal was scored.
+ *
+ * Paused and shootout levels are decisions, not moods: they stay exactly at
+ * 0.16 and 0.9 regardless of danger or afterglow.
+ */
+export function computeCrowdBedIntensity(
+  snapshot: MatchAtmosphereSnapshot,
+  prestige: number,
+  state: CrowdBedState = {},
+): number {
+  const base = computeCrowdIntensity(snapshot, prestige);
+  if (snapshot.paused || snapshot.inShootout) return base;
+  const danger = clamp(state.danger ?? 0);
+  const lift = danger * CROWD_DANGER_LIFT + goalAfterglowLift(state.secondsSinceGoal ?? null);
+  return clamp(base + lift, 0.16, 1);
 }
 
 /**
@@ -400,6 +470,8 @@ class BrowserMatchSoundscape implements MatchSoundscape {
   private muted: boolean;
   private profile: SoundProfile;
   private lastCrowdIntensity = 0.24;
+  private lastSnapshot: MatchAtmosphereSnapshot | null = null;
+  private lastGoalAt: number | null = null;
   private presentationDanger = 0;
   private macroPaused = false;
   private fixturePulse = 1;
@@ -526,6 +598,7 @@ class BrowserMatchSoundscape implements MatchSoundscape {
     const intensity = computeCrowdIntensity(snapshot, this.prestige);
     this.fixturePulse = 0.96 + Math.sin((snapshot.minute + this.seed % 29) * 0.41) * 0.04;
     this.lastCrowdIntensity = intensity;
+    this.lastSnapshot = snapshot;
     this.macroPaused = snapshot.paused;
     this.refreshCrowdGain(0.45);
     this.refreshChantGain(0.45);
@@ -643,6 +716,14 @@ class BrowserMatchSoundscape implements MatchSoundscape {
     scheduleKickContact(this.context, output, this.eventNoise, 0, strength, brightness);
   }
 
+  playStoppageWhistle(): void {
+    if ((!this.started && !this.start()) || !this.context || !this.actionGain) return;
+    const output = this.pannedOutput('action', 0);
+    if (!output) return;
+    scheduleWhistle(this.context, output, 0.02);
+    reportSoundscape({ type: 'event', cue: STOPPAGE_WHISTLE_CUE });
+  }
+
   playPresentation(cue: MatchPresentationCue): void {
     if ((!this.started && !this.start()) || !this.context || !this.actionGain
       || !this.crowdReactionGain || !this.eventNoise) return;
@@ -746,6 +827,7 @@ class BrowserMatchSoundscape implements MatchSoundscape {
       scheduleNoiseBurst(context, crowdOutput, noise, volume, 1.8, cue === 'goal_away' ? 720 : 1040, 0.03);
       scheduleOscillator(context, this.accentGain, 392, 0.14, 0.24, 0.018, 'triangle', 523);
       scheduleOscillator(context, this.accentGain, 523, 0.32, 0.32, 0.017, 'triangle', 659);
+      this.armGoalAfterglow();
       return;
     }
     if (cue === 'woodwork') {
@@ -938,6 +1020,8 @@ class BrowserMatchSoundscape implements MatchSoundscape {
     this.eventNoise = null;
     this.lastTouchAt = -1;
     this.presentationDanger = 0;
+    this.lastSnapshot = null;
+    this.lastGoalAt = null;
     this.dangerWasHigh = false;
     if (wasStarted) reportSoundscape({ type: 'stop' });
   }
@@ -953,16 +1037,65 @@ class BrowserMatchSoundscape implements MatchSoundscape {
 
   private refreshCrowdGain(duration: number): void {
     if (!this.context || !this.crowdGain) return;
-    const mix = MATCH_SOUND_PROFILE_MIX[this.profile];
     setGain(
       this.crowdGain,
-      computeCrowdGainLevel(
-        this.lastCrowdIntensity,
-        this.presentationDanger,
-        this.macroPaused,
-      ) * mix.crowd * this.effectsVolume * this.fixturePulse,
+      this.crowdBedGainValue(this.elapsedSinceGoal()),
       this.context,
       duration,
+    );
+  }
+
+  private elapsedSinceGoal(): number | null {
+    if (this.lastGoalAt === null || !this.context) return null;
+    return Math.max(0, this.context.currentTime - this.lastGoalAt);
+  }
+
+  private crowdBedIntensity(secondsSinceGoal: number | null): number {
+    if (this.lastSnapshot) {
+      return computeCrowdBedIntensity(this.lastSnapshot, this.prestige, {
+        danger: this.presentationDanger,
+        secondsSinceGoal,
+      });
+    }
+    // Before the first clock tick, keep the same shape without inventing a minute.
+    if (this.macroPaused) return 0.16;
+    return clamp(
+      clamp(this.lastCrowdIntensity, 0.16, 1)
+        + this.presentationDanger * CROWD_DANGER_LIFT
+        + goalAfterglowLift(secondsSinceGoal),
+      0.16,
+      1,
+    );
+  }
+
+  private crowdBedGainValue(secondsSinceGoal: number | null): number {
+    const mix = MATCH_SOUND_PROFILE_MIX[this.profile];
+    return computeCrowdGainLevel(
+      this.crowdBedIntensity(secondsSinceGoal),
+      this.presentationDanger,
+      this.macroPaused,
+    ) * mix.crowd * this.effectsVolume * this.fixturePulse;
+  }
+
+  /**
+   * Lift the bed at the goal and let Web Audio carry the decay even if no
+   * further atmosphere update arrives. Later refreshes recompute the same
+   * curve from `elapsedSinceGoal`, so a refresh mid-decay does not jump.
+   */
+  private armGoalAfterglow(): void {
+    if (!this.context || !this.crowdGain) return;
+    const now = this.context.currentTime;
+    this.lastGoalAt = now;
+    this.refreshCrowdGain(0.24);
+    const gain = this.crowdGain.gain;
+    const start = now + 0.26;
+    const end = now + GOAL_AFTERGLOW_SECONDS;
+    if (end <= start) return;
+    gain.cancelScheduledValues(start);
+    gain.setValueAtTime(Math.max(0.0001, this.crowdBedGainValue(start - now)), start);
+    gain.exponentialRampToValueAtTime(
+      Math.max(0.0001, this.crowdBedGainValue(GOAL_AFTERGLOW_SECONDS)),
+      end,
     );
   }
 

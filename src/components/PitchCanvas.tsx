@@ -5,12 +5,35 @@ import { isSetPieceOrigin, playOriginForEvent } from '../engine/match/event-taxo
 import { clamp, lerp, seededRand } from './pitch-canvas/math';
 import { generateSequence, rerouteOffFieldPhases, retargetPassToReceiver, type SequenceOptions } from './pitch-canvas/sequence';
 import { actorsForEvent, findEventScene, findEventScenes, sceneForEvent, type EventActors, type EventScene, type SceneOutcome, type ShotOutcome } from './pitch-canvas/event-scene';
+import { selectSceneToStart } from './pitch-canvas/scene-start';
 import { BEAT_MAX_FRAMES, drawBroadcastBeat } from './pitch-canvas/broadcast-beat';
 import { activePitchPlayers, buildPitchRoster, type PitchRosterPlayer } from './pitch-canvas/lineup';
 import { presentationAtmosphereForPhase } from './pitch-canvas/presentation';
 import type { BroadcastCameraMoment } from './pitch-canvas/camera';
-import { boxCameraEngaged, CAMERA_RIGS, rigForMoment, type CameraRig, type CameraRigId } from './pitch-canvas/projection';
+import { CAMERA_RIGS, rigForMoment, type CameraRig, type CameraRigId } from './pitch-canvas/projection';
+import { INITIAL_SHOT_LENS, stepShotLens } from './pitch-canvas/shot-lens';
+import { strikeActionProgress } from './pitch-canvas/strike';
 import { idleCruiseShotAt, isIdleCruiseWindow } from './pitch-canvas/idle-cruise';
+import { goalFrameShake } from './pitch-canvas/goal-impact';
+import {
+  ballTrailAlpha,
+  ballTrailGain,
+  ballTrailStartIndex,
+  ballTrailStep,
+} from './pitch-canvas/ball-trail';
+import { crowdPulseTarget, easeCrowdPulse } from './pitch-canvas/crowd-pulse';
+import {
+  CHALLENGE_FRAMES,
+  challengeProgress,
+  pickChallenge,
+  type ChallengeCandidate,
+} from './pitch-canvas/challenge';
+import { refereeTarget, stepReferee } from './pitch-canvas/officials';
+import {
+  BEAT_WALK_ARRIVE_FRAMES,
+  BEAT_WALK_LEAVE_FRAMES,
+  beatWalkStep,
+} from './pitch-canvas/beat-walk';
 import {
   stoppageForBeat,
   stoppageGatherProgress,
@@ -29,7 +52,7 @@ import { drawBroadcastStadium, SEAT_BLOCKS } from './pitch-canvas/broadcast-stad
 import { drawBroadcastGrade } from './pitch-canvas/broadcast-grade';
 import { scoreAfterEvents } from './pitch-canvas/live-score';
 import { matchTension } from './pitch-canvas/tension';
-import { keeperCommitProgress, keeperDivePlan, keeperKitColor, keeperSetPosition } from './pitch-canvas/keeper-action';
+import { hitsWoodwork, keeperCommitProgress, keeperDivePlan, keeperKitColor, keeperSetPosition, keeperWatchesShot } from './pitch-canvas/keeper-action';
 import { celebrationColorFor, venueIdentity } from './pitch-canvas/venue-identity';
 import { teamBadgeParts } from './team-badge-geometry';
 import {
@@ -227,6 +250,17 @@ interface PitchDebugState {
     sceneMinute: number | null;
     queuedScenes: number;
   };
+  /** What the picture is doing to the goal and the stand this frame. */
+  impact: {
+    goalShakeFrames: number;
+    crowdPulse: number;
+  };
+  /** The staging that is not the ball: the referee, a challenge, a walk. */
+  staging: {
+    referee: { x: number; y: number };
+    challenge: { challengerIndex: number; tackledIndex: number | null; frames: number } | null;
+    walking: Array<{ stateIndex: number; kind: 'leaving' | 'arriving'; frames: number; maxFrames: number; x: number; y: number }>;
+  };
   formations: {
     home: { formation: CoachFormation; approach: MatchApproach };
     away: { formation: CoachFormation; approach: MatchApproach };
@@ -350,6 +384,55 @@ function beatLabelFor(
 
 const FIXED_FRAME_MS = 1000 / 60;
 
+/** How long a goal frame rattles, in 60 fps frames. */
+const GOAL_FRAME_SHAKE_FRAMES = 22;
+/** Peak displacement of that rattle, in drawing pixels. */
+const GOAL_FRAME_SHAKE_PX = 2.4;
+/** A ball off the post is a smaller hit than a ball in the net. */
+const WOODWORK_SHAKE_FRAMES = 16;
+const WOODWORK_SHAKE_PX = 1.8;
+
+/**
+ * A referee, in the black most of them wear.
+ *
+ * He is the one figure on the pitch who belongs to neither side, so he gets
+ * no shirt number, no nameplate and no kit pattern — and a colour neither
+ * side can be wearing.
+ */
+const REFEREE_KIT_COLOR = '#111827';
+
+/** Frames a walking figure takes to fade in or out, at 60 fps. */
+const BEAT_WALK_FADE_FRAMES = 24;
+
+/** State indices the roster must not draw, when nobody is walking. */
+const NO_HIDDEN_INDICES: ReadonlySet<number> = new Set();
+
+interface BeatWalkFigure {
+  stateIndex: number;
+  /** Which way he is going, which is also what tells two walks apart. */
+  kind: 'leaving' | 'arriving';
+  /**
+   * Skin, hair and stride phase all derive from this. A player coming off
+   * gets one of his own, so he is not a copy of the substitute who has
+   * already taken his slot.
+   */
+  seed: number;
+  from: { x: number; y: number };
+  to: { x: number; y: number };
+  /** An arriving substitute walks toward wherever his slot is now. */
+  followState: boolean;
+  frames: number;
+  maxFrames: number;
+  stridePhase: number;
+  teamSide: 'home' | 'away';
+  playerNumber: number;
+  isKeeper: boolean;
+  /** The roster still lists him, so it must not draw him a second time. */
+  hideRoster: boolean;
+  /** A sent-off player stays hidden until the roster drops him. */
+  keepWhileActive: boolean;
+}
+
 function PitchCanvas(props: Props) {
   const {
     minute, maxMinute, homeColor, awayColor, homeTeamId, awayTeamId, flashEvent, allEvents,
@@ -408,6 +491,8 @@ function PitchCanvas(props: Props) {
   const frameRef = useRef(0);
   const ballPos = useRef({ x: 0.5, y: 0.5 });
   const ballHistory = useRef<{ x: number; y: number; size: number }[]>([]);
+  /** Eased trail strength, so a ball that accelerates does not pop a trail on. */
+  const trailGainRef = useRef(0);
   const postShotRestingBallRef = useRef<{ x: number; y: number } | null>(null);
   const cameraRef = useRef<BroadcastCameraState>({
     focusX: LOGICAL_PITCH_WIDTH / 2,
@@ -423,7 +508,7 @@ function PitchCanvas(props: Props) {
   /** Match minute that quiet stretch began at; fixes the cruise rotation. */
   const idleStartMinuteRef = useRef(0);
   /** Whether the tight camera owns the shot, so its release can lag. */
-  const boxEngagedRef = useRef(false);
+  const shotLensRef = useRef(INITIAL_SHOT_LENS);
   /**
    * Latched the moment a shot starts and released when its outcome clears.
    *
@@ -453,6 +538,22 @@ function PitchCanvas(props: Props) {
   /** The card or substitution currently being shown, if any. */
   const beatSceneRef = useRef<EventScene | null>(null);
   const beatFrameRef = useRef(0);
+  /**
+   * How far the stand is on its feet for something that is not the ball.
+   * Eased rather than set, so a beat starting does not pop the whole tier.
+   */
+  const crowdPulseRef = useRef(0);
+  /** The goal frame currently ringing, if any. */
+  const goalShakeRef = useRef<{ end: 0 | 1; frames: number; maxFrames: number; strengthPx: number } | null>(null);
+  /** Which shot result has already rung the woodwork, so it rings once. */
+  const woodworkRungKeyRef = useRef('');
+  /** Where the referee is standing, once a frame has put him somewhere. */
+  const refereeRef = useRef<{ x: number; y: number } | null>(null);
+  const refereeStrideRef = useRef(0);
+  /** The two bodies a turnover belongs to, while the challenge is drawn. */
+  const challengeRef = useRef<{ challengerIndex: number; tackledIndex: number | null; frames: number } | null>(null);
+  /** Players walking on and off, staged by a card or a substitution beat. */
+  const beatWalkRef = useRef<BeatWalkFigure[]>([]);
   const triggeredImpactKeyRef = useRef<string | null>(null);
   const emittedPresentationCueIdsRef = useRef(new Set<string>());
   const lastAtmosphereRef = useRef<MatchPresentationAtmosphere & { frame: number }>({
@@ -566,6 +667,8 @@ function PitchCanvas(props: Props) {
     ballHolderId: null,
     lastTouchPlayerId: null,
     playback: { holdingClock: false, sceneMinute: null, queuedScenes: 0 },
+    impact: { goalShakeFrames: 0, crowdPulse: 0 },
+    staging: { referee: { x: 0.5, y: 0.5 }, challenge: null, walking: [] },
     formations: {
       home: { formation: homeFormation, approach: homeApproach },
       away: { formation: awayFormation, approach: awayApproach },
@@ -635,7 +738,7 @@ function PitchCanvas(props: Props) {
   // Avoids restarting the rAF chain on every minute / flashEvent change.
   const liveRef = useRef({
     minute, maxMinute, homeColor, awayColor, homeTeamId, allEvents, routineBeat, halftime, breakLabel, finished, active, targetShift,
-    eventScene, homeRoster, awayRoster, playbackMode, shootout, possession,
+    eventScene, flashEvent, homeRoster, awayRoster, playbackMode, shootout, possession,
     homeFormation, awayFormation, homeApproach, awayApproach, formationLayouts, featuredPlayerIdSet,
     homeCrest, awayCrest, homeKitPattern, awayKitPattern, liveScore, venue,
     onPlaybackHoldChange, onPlaybackAvailabilityChange, onPresentationCue, onBallTouch, onPresentationAtmosphereChange,
@@ -643,7 +746,7 @@ function PitchCanvas(props: Props) {
   useEffect(() => {
     liveRef.current = {
       minute, maxMinute, homeColor, awayColor, homeTeamId, allEvents, routineBeat, halftime, breakLabel, finished, active, targetShift,
-      eventScene, homeRoster, awayRoster, playbackMode, shootout, possession,
+      eventScene, flashEvent, homeRoster, awayRoster, playbackMode, shootout, possession,
       homeFormation, awayFormation, homeApproach, awayApproach, formationLayouts, featuredPlayerIdSet,
       homeCrest, awayCrest, homeKitPattern, awayKitPattern, liveScore, venue,
       onPlaybackHoldChange, onPlaybackAvailabilityChange, onPresentationCue, onBallTouch, onPresentationAtmosphereChange,
@@ -651,7 +754,7 @@ function PitchCanvas(props: Props) {
     wakeRenderLoopRef.current();
   }, [
     minute, maxMinute, homeColor, awayColor, homeTeamId, allEvents, routineBeat, halftime, breakLabel, finished, active,
-    targetShift, eventScene, homeRoster, awayRoster, playbackMode, shootout, possession,
+    targetShift, eventScene, flashEvent, homeRoster, awayRoster, playbackMode, shootout, possession,
     homeFormation, awayFormation, homeApproach, awayApproach, formationLayouts, featuredPlayerIdSet,
     homeCrest, awayCrest, homeKitPattern, awayKitPattern, liveScore, venue,
     onPlaybackHoldChange, onPlaybackAvailabilityChange, onPresentationCue, onBallTouch, onPresentationAtmosphereChange,
@@ -1051,7 +1154,9 @@ function PitchCanvas(props: Props) {
             ? liveRef.current.formationLayouts.home
             : liveRef.current.formationLayouts.away;
           const role = formation[i % 11].role;
-          const mark = setPiecePlayerTarget(i, isHomeTeam, role, firstPhase, formation, 1);
+          // Staged to the start of their run, not to the mark: the setup
+          // window is when the box assembles, and the run-up is when they go.
+          const mark = setPiecePlayerTarget(i, isHomeTeam, role, firstPhase, formation, 1, 0);
           const actor = playerPosRef.current[i];
           if (!mark || !actor) continue;
           const staged = stageSetPieceActor(actor, mark, ROLE_MOTION[role].speed);
@@ -1082,6 +1187,17 @@ function PitchCanvas(props: Props) {
 
       if (scene.outcome === 'goal') {
         goalCelebFrame.current = GOAL_CELEB_MAX_FRAMES;
+        // The frame rings as well as the net. A goal that leaves the woodwork
+        // perfectly still reads as a sticker; a viewer who asked for less
+        // motion gets the net and none of the rattle.
+        if (!reducedMotion) {
+          goalShakeRef.current = {
+            end: scene.attackingHome ? 1 : 0,
+            frames: GOAL_FRAME_SHAKE_FRAMES,
+            maxFrames: GOAL_FRAME_SHAKE_FRAMES,
+            strengthPx: GOAL_FRAME_SHAKE_PX,
+          };
+        }
         // 18 frames of draw offset is cheap. Gating it on 'full' meant every
         // phone and every 4-core machine never got a goal impact at all, and a
         // degraded match lost it permanently.
@@ -1149,6 +1265,149 @@ function PitchCanvas(props: Props) {
       sequenceSceneRef.current = initialScene;
     }
 
+    /**
+     * Stage the walk a card or a substitution implies.
+     *
+     * A substitution used to happen between two frames: the outgoing player
+     * left the roster and the incoming one was already standing in his slot.
+     * The beat that shows the board is the natural place to stage the walk,
+     * and the walk outlives the board — a player jogs off in five seconds and
+     * the board is only up for under two.
+     *
+     * Nothing here decides who is on the pitch. The roster already did that;
+     * this only decides where the two bodies are drawn while they cross.
+     */
+    function stageBeatWalk(scene: EventScene): void {
+      if (scene.outcome !== 'beat' || !scene.beat) return;
+      const live = liveRef.current;
+      const roster = scene.attackingHome ? live.homeRoster : live.awayRoster;
+      const teamSide: 'home' | 'away' = scene.attackingHome ? 'home' : 'away';
+      const active = activePitchPlayers(roster, live.minute, live.maxMinute);
+      // The physics array holds twenty-two slots, home first. A roster slot
+      // index is not a state index for the away side, and reading it as one
+      // walks off a player from the other team.
+      const stateOffset = scene.attackingHome ? 0 : 11;
+      const boardX = clamp(scene.target.x, 0.08, 0.92);
+      const figures: BeatWalkFigure[] = [];
+      const leaving = (player: PitchRosterPlayer, hideRoster: boolean): void => {
+        const stateIndex = stateOffset + player.slotIndex;
+        const state = playerPosRef.current[stateIndex];
+        figures.push({
+          stateIndex,
+          kind: 'leaving',
+          seed: 22 + stateIndex,
+          from: { x: state.x, y: state.y },
+          // The far touchline, a few metres along from the board so the two
+          // bodies never end up standing on the same blade of grass.
+          to: { x: clamp(boardX + 0.035, 0.04, 0.96), y: 0 },
+          followState: false,
+          frames: 0,
+          maxFrames: BEAT_WALK_LEAVE_FRAMES,
+          stridePhase: 0,
+          teamSide,
+          playerNumber: player.playerNumber,
+          isKeeper: player.position === 'GK',
+          hideRoster,
+          keepWhileActive: hideRoster,
+        });
+      };
+      if (scene.beat === 'substitution') {
+        const outgoing = roster.find(player => player.playerId === scene.event.playerOutId);
+        const incoming = roster.find(player => player.playerId === scene.event.playerInId);
+        // The outgoing player has already left the roster for this minute, so
+        // he is an extra figure; the incoming one is in it, so he is drawn in
+        // place of the roster figure until the walk has finished.
+        if (outgoing) leaving(outgoing, false);
+        if (incoming) {
+          const stateIndex = stateOffset + incoming.slotIndex;
+          figures.push({
+            stateIndex,
+            kind: 'arriving',
+            seed: stateIndex,
+            from: { x: clamp(boardX - 0.035, 0.04, 0.96), y: 0 },
+            to: { x: 0, y: 0 },
+            followState: true,
+            frames: 0,
+            maxFrames: BEAT_WALK_ARRIVE_FRAMES,
+            stridePhase: 0,
+            teamSide,
+            playerNumber: incoming.playerNumber,
+            isKeeper: incoming.position === 'GK',
+            hideRoster: true,
+            keepWhileActive: false,
+          });
+        }
+      } else if (scene.beat === 'red_card') {
+        const dismissed = roster.find(player => player.playerId === scene.event.playerId);
+        // A sent-off player is still on the roster for the minute he was shown
+        // the card in, so the walk has to hide the roster figure as well.
+        if (dismissed) {
+          leaving(dismissed, active.some(player => player.playerId === dismissed.playerId));
+        }
+      }
+      if (figures.length > 0) {
+        // A second beat can start while the first walk is still running — the
+        // clock holds for the board, not for the walk — so these join the
+        // figures already crossing rather than replacing them.
+        const staged = new Set(figures.map(figure => `${figure.stateIndex}:${figure.kind}`));
+        beatWalkRef.current = [
+          ...beatWalkRef.current.filter(figure => !staged.has(`${figure.stateIndex}:${figure.kind}`)),
+          ...figures,
+        ];
+      }
+    }
+
+    /**
+     * Decide which two bodies a turnover belongs to.
+     *
+     * The turnover is already in the picture as a spray of sparks where the
+     * ball was won. What was missing was a body on either side of it. This
+     * picks them from geometry the frame already has — a challenger close
+     * enough to have reached the ball, and the player who had it close enough
+     * to have lost it — and stages nothing when the geometry says no.
+     *
+     * Possession is not touched: the sequence that follows is built exactly as
+     * it was before this existed.
+     */
+    function stageChallenge(
+      winningHome: boolean,
+      ballX: number,
+      ballY: number,
+      previousPhase: PassPhase,
+    ): void {
+      const live = liveRef.current;
+      const winningSide: 'home' | 'away' = winningHome ? 'home' : 'away';
+      const candidates: Array<ChallengeCandidate & { stateIndex: number }> = [];
+      for (const player of activePitchPlayers(live.homeRoster, live.minute, live.maxMinute)) {
+        if (player.position === 'GK') continue;
+        const state = playerPosRef.current[player.slotIndex];
+        candidates.push({ x: state.x, y: state.y, teamSide: 'home', stateIndex: player.slotIndex });
+      }
+      for (const player of activePitchPlayers(live.awayRoster, live.minute, live.maxMinute)) {
+        if (player.position === 'GK') continue;
+        const state = playerPosRef.current[11 + player.slotIndex];
+        candidates.push({ x: state.x, y: state.y, teamSide: 'away', stateIndex: 11 + player.slotIndex });
+      }
+      const holderSlot = phaseStateRef.current === 'holding'
+        ? previousPhase.receiverIdx
+        : previousPhase.passerIdx;
+      const holderStateIndex = (previousPhase.attackingHome ? 0 : 11) + holderSlot;
+      const holderCandidate = candidates.findIndex(candidate => candidate.stateIndex === holderStateIndex);
+      const plan = pickChallenge({
+        ball: { x: ballX, y: ballY },
+        players: candidates,
+        winningSide,
+        previousHolderIndex: holderCandidate >= 0 ? holderCandidate : null,
+      });
+      challengeRef.current = plan
+        ? {
+            challengerIndex: candidates[plan.challengerIndex].stateIndex,
+            tackledIndex: plan.tackledIndex === null ? null : candidates[plan.tackledIndex].stateIndex,
+            frames: CHALLENGE_FRAMES,
+          }
+        : null;
+    }
+
     function renderFrame() {
       const renderStarted = performance.now();
       frameRef.current++;
@@ -1193,20 +1452,30 @@ function PitchCanvas(props: Props) {
         eventScene
         && (activeDirectedPhase || resultPresentationBusy)
         && sequenceSceneRef.current?.key !== eventScene.key
+        // A scene that has played can never start again, so putting one back in
+        // the queue leaves it at the head blocking everything behind it.
+        && !playedSceneKeysRef.current.has(eventScene.key)
         && !queuedScenesRef.current.some(scene => scene.key === eventScene.key)
       ) {
         queuedScenesRef.current.push(eventScene);
         if (queuedScenesRef.current.length > QUEUED_SCENE_CAP) queuedScenesRef.current.shift();
       }
       const canStartScene = !activeDirectedPhase && !resultPresentationBusy;
-      const queuedScene = canStartScene ? queuedScenesRef.current[0] : undefined;
-      const candidateScene = queuedScene ?? (canStartScene ? eventScene : undefined);
-      // Each scene is played once. Without this the queue hands the first
-      // scene of a two-shot minute straight back as soon as the second one
-      // finishes, and the minute replays.
-      const sceneToStart = candidateScene && !playedSceneKeysRef.current.has(candidateScene.key)
-        ? candidateScene
-        : undefined;
+      // Each scene is played once, and a scene whose event the playback is not
+      // waiting on must not start: its outcome cue is the only thing that
+      // commits the event, so an early start draws a goal the score never
+      // counts. scene-start.ts records what v4.84.0 did without this.
+      const startDecision = selectSceneToStart({
+        queue: queuedScenesRef.current,
+        eventScene,
+        playedKeys: playedSceneKeysRef.current,
+        pendingEvent: live.flashEvent ?? null,
+        canStart: canStartScene,
+      });
+      if (startDecision.dropFromQueue > 0) {
+        queuedScenesRef.current.splice(0, startDecision.dropFromQueue);
+      }
+      const sceneToStart = startDecision.scene;
       // A beat has no ball path, so it never enters the sequence machinery:
       // it takes the frame for its own length and then gets out of the way.
       if (
@@ -1215,11 +1484,12 @@ function PitchCanvas(props: Props) {
       ) {
         beatSceneRef.current = sceneToStart;
         beatFrameRef.current = BEAT_MAX_FRAMES;
+        stageBeatWalk(sceneToStart);
         activeSceneKeyRef.current = sceneToStart.key;
         playedSceneKeysRef.current.add(sceneToStart.key);
         sequenceSceneRef.current = null;
         emitPresentationCue(sceneToStart, 'outcome', { action: 'beat' });
-        if (queuedScenesRef.current[0]?.key === sceneToStart.key) queuedScenesRef.current.shift();
+        queuedScenesRef.current = queuedScenesRef.current.filter(scene => scene.key !== sceneToStart.key);
       } else if (sceneToStart && activeSceneKeyRef.current !== sceneToStart.key) {
         // A new attack replaces any lingering cue from the previous chance.
         shotOutcomeFrameRef.current = 0;
@@ -1236,8 +1506,9 @@ function PitchCanvas(props: Props) {
         const possessionTurnover = !isSetPieceOrigin(playOriginForEvent(sceneToStart.event))
           && previousPhase !== undefined
           && previousPhase.attackingHome !== sceneToStart.attackingHome;
-        if (possessionTurnover) {
+        if (possessionTurnover && previousPhase) {
           addParticles(spawnTackleSparks(ballPos.current.x, ballPos.current.y, sceneToStart.seed + 31));
+          stageChallenge(sceneToStart.attackingHome, ballX, ballY, previousPhase);
         }
         const continuity = {
           source: { x: ballX, y: ballY },
@@ -1277,7 +1548,7 @@ function PitchCanvas(props: Props) {
         ) {
           pendingImpactSceneRef.current = sceneToStart;
         }
-        if (queuedScenesRef.current[0]?.key === sceneToStart.key) queuedScenesRef.current.shift();
+        queuedScenesRef.current = queuedScenesRef.current.filter(scene => scene.key !== sceneToStart.key);
       } else if (!eventScene && !sequenceSceneRef.current) {
         activeSceneKeyRef.current = null;
       }
@@ -1338,14 +1609,20 @@ function PitchCanvas(props: Props) {
       }
       const cruiseShot = idleCruiseShotAt(idleFramesRef.current, idleStartMinuteRef.current);
       // The tight camera engages and releases on different thresholds, so a
-      // ball sitting on the boundary cannot flip the lens every frame.
+      // ball sitting on the boundary cannot flip the lens every frame — and
+      // once a shot has taken it, it holds until the outcome has played.
       const urgentMoment = cameraMoment === 'set_piece'
         || cameraMoment === 'finish'
         || cameraMoment === 'outcome';
-      const boxEngaged = urgentMoment
-        ? boxCameraEngaged(attackingRight, ballLengthFraction, boxEngagedRef.current)
-        : false;
-      boxEngagedRef.current = boxEngaged;
+      const shotLens = stepShotLens(shotLensRef.current, {
+        shotLive: livePhase?.kind === 'shot',
+        resultBusy: shotOutcomeBusy,
+        urgent: urgentMoment,
+        attackingRight,
+        ballLengthFraction,
+      });
+      shotLensRef.current = shotLens;
+      const boxEngaged = shotLens.engaged;
       const baseRig = cruiseShot
         ? CAMERA_RIGS[cruiseShot.rigId]
         : rigForMoment(cameraMoment, attackingRight, ballLengthFraction, boxEngaged);
@@ -1420,6 +1697,40 @@ function PitchCanvas(props: Props) {
         durationMinutes: maxMinute,
       });
 
+      // The stand answers the moments the ball does not cover: a card on the
+      // touchline, a corner being set up, a save that kept it out. Every input
+      // is a window already running, so this can only ever react to something
+      // the match already produced.
+      crowdPulseRef.current = easeCrowdPulse(
+        crowdPulseRef.current,
+        crowdPulseTarget({
+          beatFrames: beatFrameRef.current,
+          beatMaxFrames: BEAT_MAX_FRAMES,
+          setPieceSetup: Boolean(livePhase?.setPiece)
+            && phaseStateRef.current !== 'holding'
+            && phaseFrameRef.current <= SET_PIECE_SETUP_FRAMES,
+          outcomeFrames: shotOutcomeFrameRef.current,
+          outcomeMaxFrames: SHOT_OUTCOME_MAX_FRAMES,
+        }),
+        frameScale,
+      );
+
+      let goalShake: { end: 0 | 1; x: number; y: number } | undefined;
+      const ringing = goalShakeRef.current;
+      if (ringing) {
+        goalShake = {
+          end: ringing.end,
+          ...goalFrameShake({
+            framesRemaining: ringing.frames,
+            maxFrames: ringing.maxFrames,
+            frame: clock,
+            strengthPx: ringing.strengthPx,
+          }),
+        };
+        ringing.frames = Math.max(0, ringing.frames - frameScale);
+        if (ringing.frames <= 0) goalShakeRef.current = null;
+      }
+
       drawBroadcastStadium(ctx, view, {
         homeColor,
         awayColor,
@@ -1428,6 +1739,8 @@ function PitchCanvas(props: Props) {
         excitement: renderAtmosphereRef.current.danger,
         tension,
         flash: crowdFlash,
+        pulse: crowdPulseRef.current,
+        reducedMotion,
         celebrationColor,
         scoreboard: {
           minute,
@@ -1442,6 +1755,7 @@ function PitchCanvas(props: Props) {
       drawBroadcastPitch(ctx, view, {
         flagColor: venue.flagColor ?? undefined,
         crest: venue.centreCrest ?? undefined,
+        goalShake,
       });
 
       if (halftime) {
@@ -1605,6 +1919,7 @@ function PitchCanvas(props: Props) {
               .filter(player => player.position !== 'GK');
             const ballNX = (ballPos.current.x - P) / fw;
             const ballNY = (ballPos.current.y - P) / fh;
+            stageChallenge(turnoverHome, clamp(ballNX, 0, 1), clamp(ballNY, 0, 1), phase);
             const interceptor = turnoverRoster.reduce<PitchRosterPlayer | undefined>((nearest, player) => {
               if (!nearest) return player;
               const playerPosition = playerPosRef.current[turnoverOffset + player.slotIndex];
@@ -1896,6 +2211,31 @@ function PitchCanvas(props: Props) {
       const liftCarry = takeLiftCarry();
       let displayArcLift = ballArcLiftRef.current + liftCarry;
       if (shotOutcomeFrameRef.current > 0) {
+        // The ball leaves the frame, or the body, it actually came off: a miss
+        // that clipped a post comes back out, and a parry goes the way the
+        // keeper was already diving rather than the way a coin lands.
+        const outcomeTargetNY = (shotOutcomeTargetRef.current.y - P) / fh;
+        const outcomeBodyY = (() => {
+          if (shotOutcomeRef.current !== 'save' && shotOutcomeRef.current !== 'block') return undefined;
+          const defenderId = directedActors.defenderId;
+          if (!defenderId) return undefined;
+          const defendingHome = directedShotScene?.event.shootout
+            ? directedShotScene.event.teamId !== live.homeTeamId
+            : directedShotScene?.event.teamId === live.homeTeamId;
+          const defender = (defendingHome ? homeRoster : awayRoster)
+            .find(entry => entry.playerId === defenderId);
+          if (!defender) return undefined;
+          const defenderIndex = defender.slotIndex + (defendingHome ? 0 : 11);
+          const defenderState = playerPosRef.current[defenderIndex];
+          if (!defenderState) return undefined;
+          // A keeper spills the ball outward from where they set themselves,
+          // which is the dive the picture has just drawn.
+          const bodyNY = shotOutcomeRef.current === 'save'
+            ? keeperSetPosition(defenderState.y, outcomeTargetNY)
+            : defenderState.y;
+          return P + bodyNY * fh;
+        })();
+        const offTheWoodwork = shotOutcomeRef.current === 'miss' && hitsWoodwork(outcomeTargetNY);
         const rebound = computePostShotBallPosition({
           outcome: shotOutcomeRef.current,
           target: shotOutcomeTargetRef.current,
@@ -1903,7 +2243,23 @@ function PitchCanvas(props: Props) {
           progress: 1 - shotOutcomeFrameRef.current / SHOT_OUTCOME_MAX_FRAMES,
           seed: shotOutcomeSeedRef.current,
           held: shotOutcomeHeldRef.current,
+          woodwork: offTheWoodwork,
+          bodyY: outcomeBodyY,
         });
+        if (offTheWoodwork && !reducedMotion) {
+          // The ball is at the post on the first frame of the result window and
+          // comes back out from there, so the frame rings once, here.
+          const rungKey = shotOutcomeSeedRef.current + ':' + outcomeTargetNY.toFixed(4);
+          if (woodworkRungKeyRef.current !== rungKey) {
+            woodworkRungKeyRef.current = rungKey;
+            goalShakeRef.current = {
+              end: shotOutcomeAttackingHomeRef.current ? 1 : 0,
+              frames: WOODWORK_SHAKE_FRAMES,
+              maxFrames: WOODWORK_SHAKE_FRAMES,
+              strengthPx: WOODWORK_SHAKE_PX,
+            };
+          }
+        }
         displayBx = rebound.bx;
         displayBy = rebound.by;
         displayArcLift = rebound.arcLift + liftCarry;
@@ -2064,6 +2420,19 @@ function PitchCanvas(props: Props) {
             )
           : 1,
         frameScale,
+        // The box runs start when the taker starts their run-up and finish as
+        // the delivery arrives; once the ball has landed everyone holds the
+        // mark it found them on. A follow-up shot off a corner is shorter than
+        // the setup window itself, so it gets no run at all.
+        phaseStateRef.current === 'holding'
+          || !currentPhase.setPiece
+          || currentPhase.duration <= setupFrames
+          ? 1
+          : clamp(
+              (phaseFrameRef.current - setupFrames) / (currentPhase.duration - setupFrames),
+              0,
+              1,
+            ),
       );
       if (stoppage) {
         const gatherProgress = stoppageGatherProgress(stoppage.frame, stoppage.plan.holdFrames);
@@ -2099,9 +2468,13 @@ function PitchCanvas(props: Props) {
         pinnedPlayerIndices,
         playerSeparationDistance(visualPlayerScale),
       );
-      const attackerActionProgress = currentPhase.kind === 'shot'
-        ? clamp(phaseFrameRef.current / Math.max(1, currentPhase.duration), 0, 1)
-        : phaseProgress;
+      // A strike peaks on the frame the ball leaves the foot, not in the middle
+      // of the phase: a directed shot releases 26-36 frames into a 31-40 frame
+      // phase, so the old mapping finished the swing before the ball had gone.
+      const strikeProgress = strikeActionProgress(
+        phaseFrameRef.current,
+        currentPhase.releaseDelayFrames ?? 0,
+      );
 
       // ── Draw players ──
       const visiblePlayerIds = liveShootout && directedShotScene?.event.shootout
@@ -2129,6 +2502,52 @@ function PitchCanvas(props: Props) {
       visualBallScale = easeVisualScale(visualBallScale, targetVisualScale.ball, frameScale);
       const playerVisualScale = visualPlayerScale;
       const ballVisualScale = visualBallScale;
+      // ── Players walking on and off ──
+      // A walk outlives the beat that started it, so the list is advanced here
+      // rather than with the board. A sent-off player stays in it until the
+      // roster drops him, or he would pop back onto the pitch mid-walk.
+      if (beatWalkRef.current.length > 0) {
+        const figures = beatWalkRef.current;
+        for (const figure of figures) figure.frames += frameScale;
+        beatWalkRef.current = figures.filter(figure => (
+          figure.frames < figure.maxFrames
+          || (figure.keepWhileActive && activePlayerIndices.has(figure.stateIndex))
+        ));
+      }
+      const walking = beatWalkRef.current;
+      const hiddenWalkIndices = walking.length > 0
+        ? new Set(walking.filter(figure => figure.hideRoster).map(figure => figure.stateIndex))
+        : NO_HIDDEN_INDICES;
+
+      // ── The challenge a turnover belongs to ──
+      if (challengeRef.current) {
+        challengeRef.current.frames -= frameScale;
+        if (challengeRef.current.frames <= 0) challengeRef.current = null;
+      }
+      const challenge = challengeRef.current;
+
+      // ── The referee ──
+      // He trails play at a distance rather than standing on it, and when the
+      // whistle goes he is the reason the ring of players has a centre.
+      const refereeGoal = refereeTarget({
+        ball: {
+          x: clamp((displayBx - P) / fw, 0, 1),
+          y: clamp((displayBy - P) / fh, 0, 1),
+        },
+        attackDirection: attackingRight ? 1 : -1,
+        stoppageSpot: stoppage ? stoppage.plan.spot : null,
+      });
+      const previousReferee = refereeRef.current;
+      const referee = previousReferee
+        ? stepReferee(previousReferee, refereeGoal, frameScale)
+        : refereeGoal;
+      refereeRef.current = referee;
+      const refereeSpeed = previousReferee
+        ? Math.hypot(referee.x - previousReferee.x, referee.y - previousReferee.y)
+          / Math.max(0.25, frameScale)
+        : 0;
+      refereeStrideRef.current += strideRateFor(refereeSpeed) * frameScale;
+
       // Everything that stands on the pitch goes into one list and is drawn
       // from the far touchline forward. The ball belongs in that list: a
       // defender standing in front of it is the strongest depth cue a flat
@@ -2148,6 +2567,32 @@ function PitchCanvas(props: Props) {
         }),
       });
 
+      // A shootout draws only the taker and the keeper, so the referee sits it
+      // out with everyone else.
+      if (!shootoutOnly) {
+        const refereeGround = view.fromDrawing(P + referee.x * fw, P + referee.y * fh);
+        drawables.push({
+          depth: clamp(referee.y, 0, 1),
+          draw: () => drawBroadcastPlayer(ctx, {
+            view,
+            ground: refereeGround,
+            dirX: ballGround.x - refereeGround.x,
+            dirY: ballGround.y - refereeGround.y,
+            color: REFEREE_KIT_COLOR,
+            seed: 40,
+            frame: clock,
+            stridePhase: refereeStrideRef.current,
+            speed: refereeSpeed,
+            hasBall: false,
+            highlighted: false,
+            featured: false,
+            teamSide: 'official',
+            visualScale: playerVisualScale,
+            orientation: orientationRef.current,
+          }),
+        });
+      }
+
       // Both keeper kits are resolved once per frame rather than per figure:
       // the colour has to stay identical across the whole match or the keeper
       // appears to change shirt between cameras.
@@ -2162,6 +2607,17 @@ function PitchCanvas(props: Props) {
         hasBall: boolean,
       ): void => {
         const playerState = playerPosRef.current[stateIndex];
+        // The two bodies a turnover belongs to. This is a second pose channel
+        // rather than a replacement action: the player who won the ball is
+        // usually also the one who plays the next pass, and his strike still
+        // has to peak on the frame the ball leaves his foot.
+        const challengePose = challenge
+          ? stateIndex === challenge.challengerIndex
+            ? { action: 'tackle' as const, progress: challengeProgress(challenge.frames) }
+            : stateIndex === challenge.tackledIndex
+              ? { action: 'stumble' as const, progress: challengeProgress(challenge.frames) }
+              : undefined
+          : undefined;
         // Per-frame displacement is a function of the frame step, so a
         // renderer that degraded to 30 fps reports every player at double
         // pace. Normalize back to a 60 fps frame before anything reads it as
@@ -2179,6 +2635,10 @@ function PitchCanvas(props: Props) {
         const isAttacker = directedActors.attackerId === player.playerId;
         const isDefender = directedActors.defenderId === player.playerId;
         const isKeeper = player.position === 'GK';
+        // The player who plays this pass strikes it whether or not the event
+        // names them: a corner taker and an ordinary passer both swing a leg.
+        const isPasser = currentPhase.kind === 'pass'
+          && stateIndex === (isAttHome ? 0 : 11) + currentPhase.passerIdx;
         // The dive is planned from two facts the engine already produced —
         // where the shot is going and where this keeper is standing — so a
         // beaten keeper comes up short instead of the save silently
@@ -2187,6 +2647,17 @@ function PitchCanvas(props: Props) {
           && directedShotScene.outcome === 'save'
           ? directedShotScene
           : null;
+        // A miss the keeper could have gone for gets the same dive, and comes
+        // up short. A miss that is nowhere near the goal gets none: a keeper
+        // who dives at a ball three metres wide is a keeper who was beaten,
+        // and the picture would be saying the wrong thing.
+        const missScene = isKeeper
+          && (teamSide === 'home') !== isAttHome
+          && directedShotScene?.outcome === 'miss'
+          && !keeperWatchesShot(directedShotScene.target.y)
+          ? directedShotScene
+          : null;
+        const keeperScene = saveScene ?? missScene;
         // The dive is planned from where the keeper is going, not from where
         // the movement layer has got to. A shot is eighteen to fifty frames
         // and a keeper needs sixty-eight to reach top speed, so they were
@@ -2194,19 +2665,19 @@ function PitchCanvas(props: Props) {
         // arrived and the reach was measured from there — a save the engine
         // credited, drawn as a keeper who never got to it. Closing that gap
         // on the dive's own schedule puts the drawn save back on the ball.
-        const keeperSetY = saveScene
-          ? keeperSetPosition(playerState.y, saveScene.target.y)
+        const keeperSetY = keeperScene
+          ? keeperSetPosition(playerState.y, keeperScene.target.y)
           : null;
         const keeperDrawY = keeperSetY === null
           ? playerState.y
           : playerState.y
             + (keeperSetY - playerState.y) * keeperCommitProgress(phaseProgress);
-        const keeperDive = saveScene
+        const keeperDive = keeperScene
           ? keeperDivePlan({
-            targetY: saveScene.target.y,
+            targetY: keeperScene.target.y,
             keeperY: keeperDrawY,
             progress: phaseProgress,
-            action: saveScene.event.type === 'save' ? 'catch' : 'save',
+            action: saveScene?.event.type === 'save' ? 'catch' : 'save',
           })
           : undefined;
         const receivingTouch = hasBall && currentPhase.kind === 'pass'
@@ -2220,7 +2691,7 @@ function PitchCanvas(props: Props) {
         let dirY = 0;
         const facingTarget = isAttacker
           ? { x: finalTargetX, y: finalTargetY }
-          : isDefender
+          : isDefender || keeperScene
             ? { x: bx, y: by }
             : receivingTouch
               ? ballSourceRef.current
@@ -2247,15 +2718,39 @@ function PitchCanvas(props: Props) {
           dirY = goalGround.y - ground.y;
         }
 
-        const action = receivingTouch
-          ? 'receive' as const
-          : isAttacker && currentPhase.kind === 'shot'
-            ? 'shot' as const
-            : isDefender && (directedShotScene?.outcome === 'save' || directedShotScene?.outcome === 'block')
-              ? directedShotScene.outcome === 'save' && directedShotScene.event.type === 'save'
-                ? 'catch' as const
-                : directedShotScene.outcome
-              : undefined;
+        // A goal is the one moment the tactical picture stops mattering: the
+        // side that scored celebrates and the beaten keeper sinks. Both poses
+        // are read from the celebration counter the impact already started, so
+        // nothing here invents a moment the simulation did not produce.
+        const celebrating = goalCelebFrame.current > 0;
+        const scoredByThisTeam = (teamSide === 'home') === goalCelebRightSide.current;
+        const celebrationAction = celebrating
+          ? scoredByThisTeam
+            ? 'celebrate' as const
+            : isKeeper
+              ? 'dejected' as const
+              : undefined
+          : undefined;
+        // The pose ramps in over the first dozen frames of the celebration and
+        // then holds; the counter itself runs out when the next attack starts.
+        const celebrationProgress = clamp(
+          (GOAL_CELEB_MAX_FRAMES - goalCelebFrame.current) / 14,
+          0,
+          1,
+        );
+        const action = celebrationAction
+          ? celebrationAction
+          : receivingTouch
+            ? 'receive' as const
+            : isAttacker && currentPhase.kind === 'shot'
+              ? 'shot' as const
+              : isPasser
+                ? 'pass' as const
+                : isDefender && (directedShotScene?.outcome === 'save' || directedShotScene?.outcome === 'block')
+                  ? directedShotScene.outcome === 'save' && directedShotScene.event.type === 'save'
+                    ? 'catch' as const
+                    : directedShotScene.outcome
+                  : undefined;
         const labelPlacement = resolveLabelPlacement(ground, W, H, cameraTransform);
         drawables.push({
           depth: clamp(keeperDrawY, 0, 1),
@@ -2278,6 +2773,7 @@ function PitchCanvas(props: Props) {
             label: isEventPlayer ? player.playerName : undefined,
             labelPlacement,
             action,
+            challenge: challengePose,
             isKeeper,
             keeperColor: teamSide === 'home' ? homeKeeperColor : awayKeeperColor,
             dive: keeperDive,
@@ -2285,9 +2781,13 @@ function PitchCanvas(props: Props) {
             lengthFraction: playerState.x,
             diveTargetWidthFraction: directedShotScene?.target.y,
             diveTargetLengthFraction: directedShotScene?.target.x,
-            actionProgress: receivingTouch
-              ? phaseFrameRef.current / receptionFrames
-              : isAttacker ? attackerActionProgress : phaseProgress,
+            actionProgress: celebrationAction
+              ? celebrationProgress
+              : receivingTouch
+                ? phaseFrameRef.current / receptionFrames
+                : action === 'shot' || action === 'pass'
+                  ? strikeProgress
+                  : phaseProgress,
             visualScale: playerVisualScale,
             orientation: orientationRef.current,
           }),
@@ -2295,6 +2795,7 @@ function PitchCanvas(props: Props) {
       };
 
       for (const player of visibleHome) {
+        if (hiddenWalkIndices.has(player.slotIndex)) continue;
         pushPlayer(
           player,
           player.slotIndex,
@@ -2304,6 +2805,7 @@ function PitchCanvas(props: Props) {
         );
       }
       for (const player of visibleAway) {
+        if (hiddenWalkIndices.has(11 + player.slotIndex)) continue;
         pushPlayer(
           player,
           11 + player.slotIndex,
@@ -2311,6 +2813,66 @@ function PitchCanvas(props: Props) {
           'away',
           !isAttHome && player.playerId === ballHolderId,
         );
+      }
+
+      // ── Players walking on and off ──
+      // Drawn here rather than through the roster because the roster has
+      // already made its decision about both of them: the player coming off
+      // is not in it at all, and the one coming on is in it at a slot he has
+      // not reached yet.
+      const walkingDebug: Array<{ stateIndex: number; kind: 'leaving' | 'arriving'; frames: number; maxFrames: number; x: number; y: number }> = [];
+      for (const figure of walking) {
+        const state = playerPosRef.current[figure.stateIndex];
+        const to = figure.followState ? { x: state.x, y: state.y } : figure.to;
+        const step = beatWalkStep(figure.from, to, figure.frames, figure.maxFrames);
+        const speed = Math.hypot(step.vx, step.vy) / Math.max(0.25, frameScale);
+        figure.stridePhase += strideRateFor(speed) * frameScale;
+        const ground = view.fromDrawing(P + step.x * fw, P + step.y * fh);
+        // Facing along the walk, in screen space, so a player walking at the
+        // lens narrows the way a runner does.
+        const ahead = view.fromDrawing(
+          P + (step.x + (to.x - figure.from.x)) * fw,
+          P + (step.y + (to.y - figure.from.y)) * fh,
+        );
+        const fadeIn = clamp(figure.frames / BEAT_WALK_FADE_FRAMES, 0, 1);
+        const fadeOut = figure.followState
+          ? 1
+          : clamp((figure.maxFrames - figure.frames) / BEAT_WALK_FADE_FRAMES, 0, 1);
+        const alpha = Math.min(fadeIn, fadeOut);
+        const teamSide = figure.teamSide;
+        walkingDebug.push({
+          stateIndex: figure.stateIndex,
+          kind: figure.kind,
+          frames: figure.frames,
+          maxFrames: figure.maxFrames,
+          x: step.x,
+          y: step.y,
+        });
+        drawables.push({
+          depth: clamp(step.y, 0, 1),
+          draw: () => drawBroadcastPlayer(ctx, {
+            view,
+            ground,
+            dirX: ahead.x - ground.x,
+            dirY: ahead.y - ground.y,
+            color: teamSide === 'home' ? homeColor : awayColor,
+            number: figure.playerNumber,
+            seed: figure.seed,
+            frame: clock,
+            stridePhase: figure.stridePhase,
+            speed,
+            hasBall: false,
+            highlighted: false,
+            featured: false,
+            teamSide,
+            kitPattern: teamSide === 'home' ? homeKitPattern : awayKitPattern,
+            isKeeper: figure.isKeeper,
+            keeperColor: teamSide === 'home' ? homeKeeperColor : awayKeeperColor,
+            alpha,
+            visualScale: playerVisualScale,
+            orientation: orientationRef.current,
+          }),
+        });
       }
 
       debugStateRef.current = {
@@ -2344,6 +2906,21 @@ function PitchCanvas(props: Props) {
           holdingClock: shouldHoldPlayback,
           sceneMinute: sequenceSceneRef.current?.event.minute ?? null,
           queuedScenes: queuedScenesRef.current.length,
+        },
+        impact: {
+          goalShakeFrames: goalShakeRef.current?.frames ?? 0,
+          crowdPulse: crowdPulseRef.current,
+        },
+        staging: {
+          referee: { x: referee.x, y: referee.y },
+          challenge: challenge
+            ? {
+                challengerIndex: challenge.challengerIndex,
+                tackledIndex: challenge.tackledIndex,
+                frames: challenge.frames,
+              }
+            : null,
+          walking: walkingDebug,
         },
         formations: {
           home: { formation: liveHomeFormation, approach: liveHomeApproach },
@@ -2381,9 +2958,15 @@ function PitchCanvas(props: Props) {
       };
 
       // ── Ball trail, under everything that stands on the pitch ──
+      // Length and brightness follow the ball's speed: a ball rolling to a full
+      // back leaves a short faint smear and a driven shot leaves the whole
+      // history. Eased, because a ball that accelerates should build a blur
+      // rather than switch one on.
       const bHist = ballHistory.current;
-      for (let i = 0; i < bHist.length - 1; i++) {
-        const a = (i / bHist.length) * 0.35;
+      trailGainRef.current += (ballTrailGain(ballTrailStep(bHist)) - trailGainRef.current) * 0.25;
+      const trailGain = trailGainRef.current;
+      for (let i = ballTrailStartIndex(trailGain, bHist.length); i < bHist.length - 1; i++) {
+        const a = ballTrailAlpha(i, bHist.length, trailGain);
         const r = (1 + (i / bHist.length) * 1.8) * bHist[i].size;
         ctx.beginPath(); ctx.arc(bHist[i].x, bHist[i].y, r, 0, Math.PI * 2);
         ctx.fillStyle = `rgba(255,255,255,${a})`; ctx.fill();
@@ -2455,7 +3038,6 @@ function PitchCanvas(props: Props) {
           shotOutcomeRef.current,
           outcomeGround,
           view.unitsPerMeter * outcomeGround.scale,
-          shotOutcomeAttackingHomeRef.current,
           orientationRef.current,
         );
         const screenTarget = cameraPointToScreen(

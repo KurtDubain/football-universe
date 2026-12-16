@@ -21,9 +21,12 @@ import {
   SHOT_OUTCOME_MAX_FRAMES,
   withUpright,
 } from './renderer';
+import {
+  GOAL_HEIGHT_METERS,
+  GOAL_MOUTH_SPAN_METERS,
+  netRippleMeters,
+} from './goal-impact';
 
-const GOAL_HEIGHT_METERS = 2.44;
-const GOAL_MOUTH_SPAN_METERS = 7.32;
 const PITCH_WIDTH_METERS = 68;
 
 /**
@@ -143,7 +146,60 @@ export function strideRateFor(speed: number): number {
   return STRIDE_RATE_WALK + (STRIDE_RATE_SPRINT - STRIDE_RATE_WALK) * moving;
 }
 
-export type BroadcastPlayerAction = 'receive' | 'shot' | 'save' | 'catch' | 'block';
+export type BroadcastPlayerAction =
+  | 'receive'
+  | 'shot'
+  | 'pass'
+  | 'save'
+  | 'catch'
+  | 'block'
+  | 'celebrate'
+  | 'dejected';
+
+/**
+ * Celebration hop, in radians of `frame` per hop.
+ *
+ * |sin| completes a hop every π radians, so 0.11 is one hop every 28.6 frames
+ * at 60 fps — a little over two a second, which is what a player jumping on
+ * the spot actually does. Faster than that reads as a vibration.
+ */
+const CELEBRATE_HOP_RATE = 0.11;
+
+/** How far a celebrating body leaves the turf, as a share of its height. */
+const CELEBRATE_HOP_HEIGHT = 0.16;
+
+/** How far a beaten keeper sinks, and how much further the head drops. */
+const DEJECTED_CROUCH = 0.07;
+const DEJECTED_HEAD_DROP = 0.045;
+
+/**
+ * The body that wins the ball, and the body that loses it.
+ *
+ * A turnover was already in the picture as a spray of sparks with nobody
+ * attached to it. This is the second pose channel that puts two bodies on
+ * either side of those sparks. It is additive on purpose: the player who won
+ * the ball is usually also the player who plays the next pass, and replacing
+ * his strike with a lunge would take the kick off the frame the ball leaves
+ * his foot.
+ */
+export type BroadcastChallengeAction = 'tackle' | 'stumble';
+
+export interface BroadcastChallengePose {
+  action: BroadcastChallengeAction;
+  /** 0..1 through the challenge, from `challengeProgress` in challenge.ts. */
+  progress: number;
+}
+
+/**
+ * How far into a challenge the body is, 0..1.
+ *
+ * The lunge lands in the first third and recovers over the rest, so this is
+ * skewed rather than a symmetric pulse: raising the progress to 0.63 puts the
+ * peak at a third of the way through, which is where a foot arrives.
+ */
+function challengeWave(progress: number): number {
+  return Math.sin(Math.pow(clamp(progress, 0, 1), 0.63) * Math.PI);
+}
 
 export interface BroadcastPlayerOptions {
   view: BroadcastView;
@@ -153,7 +209,14 @@ export interface BroadcastPlayerOptions {
   dirX: number;
   dirY: number;
   color: string;
-  number: number;
+  /**
+   * Squad number printed on the shirt.
+   *
+   * Optional because the referee wears a shirt too and has no number. At a
+   * wide framing the number is the only thing that says a figure is a player,
+   * and a figure without one is not one.
+   */
+  number?: number;
   /** Stable per-player integer: skin, hair and stride phase all derive from it. */
   seed: number;
   frame: number;
@@ -177,7 +240,19 @@ export interface BroadcastPlayerOptions {
   hasBall: boolean;
   highlighted: boolean;
   featured: boolean;
-  teamSide: 'home' | 'away';
+  /** Which side the figure plays for — or `official`, for the referee. */
+  teamSide: 'home' | 'away' | 'official';
+  /**
+   * Opacity of the whole figure, 0..1.
+   *
+   * A player walking off the pitch has to stop being drawn at some point, and
+   * removing him on a frame is a pop at the touchline. Fading him out over the
+   * last few strides of the walk is what a broadcast does when a player leaves
+   * the picture.
+   */
+  alpha?: number;
+  /** A challenge being drawn on top of whatever this body was already doing. */
+  challenge?: BroadcastChallengePose;
   /**
    * Kit pattern: 0 plain, 1 vertical stripes, 2 hoops, 3 sash.
    *
@@ -239,6 +314,8 @@ export function drawBroadcastPlayer(
   const action = options.action;
   const actionProgress = clamp(options.actionProgress ?? 0, 0, 1);
   const visualScale = options.visualScale ?? 1;
+  const alpha = clamp(options.alpha ?? 1, 0, 1);
+  if (alpha <= 0) return;
 
   const height = broadcastPlayerHeight(view, ground, visualScale);
   if (height < 2.5) return;
@@ -258,7 +335,7 @@ export function drawBroadcastPlayer(
   const profile = Math.abs(fx);
   const moving = clamp(speed / SPRINT_REFERENCE_SPEED, 0, 1);
 
-  const actionWave = action === 'shot' || action === 'receive'
+  const actionWave = action === 'shot' || action === 'pass' || action === 'receive'
     ? Math.sin(actionProgress * Math.PI)
     : action
       ? clamp((actionProgress - 0.12) / 0.6, 0, 1)
@@ -274,7 +351,13 @@ export function drawBroadcastPlayer(
   const socks = shadeColor(shirt, -0.2);
   // A shirt that matches the grass is a real problem in football and a worse
   // one on a screen, so the outline carries the separation, not the colour.
-  const outline = teamSide === 'home' ? 'rgba(255,255,255,0.58)' : 'rgba(191,219,254,0.74)';
+  const outline = teamSide === 'home'
+    ? 'rgba(255,255,255,0.58)'
+    : teamSide === 'away'
+      ? 'rgba(191,219,254,0.74)'
+      // A referee in black on dark grass needs a harder edge than either kit:
+      // nothing else about him says which of the three figures he is.
+      : 'rgba(248,250,252,0.92)';
 
   const shoulderHalf = height * (0.135 + 0.115 * profile);
   const hipHalf = height * (0.105 + 0.065 * profile);
@@ -331,14 +414,26 @@ export function drawBroadcastPlayer(
   const stride = Math.sin(stridePhase);
   let legSwing = stride * height * 0.2 * moving * profile;
   let legDepth = stride * height * 0.13 * moving * (1 - profile);
+  /** Half the gap between the hips; a body knocked off balance widens it. */
+  let legSpreadScale = 1;
   let armSwing = -legSwing * 0.7;
   let armRaise = 0;
   let crouch = 0;
+  /** Pixels the whole figure leaves the turf, shadow and rings excluded. */
+  let jump = 0;
+  /** Extra pixels the head drops below the body, for a beaten keeper. */
+  let headDrop = 0;
 
   if (action === 'shot') {
     legSwing = fx * height * 0.38 * actionWave + legSwing * (1 - actionWave);
     legDepth *= 1 - actionWave;
     armSwing = -legSwing * 0.55;
+  } else if (action === 'pass') {
+    // A pass is a smaller strike than a shot: same shape, less of it, and the
+    // arm stays lower because nobody leans back to hit a five-yard ball.
+    legSwing = fx * height * 0.22 * actionWave + legSwing * (1 - actionWave);
+    legDepth *= 1 - actionWave;
+    armSwing = -legSwing * 0.45;
   } else if (action === 'save' || action === 'catch') {
     armRaise = actionWave;
     legSwing = legSwing * (1 - actionWave) + height * 0.14 * actionWave;
@@ -352,6 +447,28 @@ export function drawBroadcastPlayer(
   } else if (action === 'receive') {
     armSwing = -height * 0.16 * actionWave;
     crouch = actionWave * height * 0.035;
+  } else if (action === 'celebrate') {
+    // A goal is celebrated on the feet and off them. The hop runs on a cycle
+    // of its own, seeded per player, so a scorer and the teammates running
+    // over to them are never in the air on the same frame — a row of
+    // synchronized jumps reads as a wave machine, not as people.
+    const hop = Math.abs(Math.sin(frame * CELEBRATE_HOP_RATE + seed * 0.83));
+    armRaise = clamp(0.74 + 0.26 * hop, 0, 1) * actionWave;
+    // A player still sprinting cannot also be jumping a stride off the turf,
+    // so the hop shrinks with pace and a celebration run reads as a run.
+    jump = hop * height * CELEBRATE_HOP_HEIGHT * actionWave * (1 - 0.55 * moving);
+    legSwing *= 1 - actionWave;
+    legDepth *= 1 - actionWave;
+    armSwing = 0;
+  } else if (action === 'dejected') {
+    // The beaten keeper: no dive left to make and nothing to reach for. The
+    // body sinks and the head goes with it, which at a wide framing is the
+    // one silhouette on the pitch that is shorter than it was a second ago.
+    crouch = actionWave * height * DEJECTED_CROUCH;
+    headDrop = actionWave * height * DEJECTED_HEAD_DROP;
+    legSwing *= 1 - actionWave;
+    legDepth *= 1 - actionWave;
+    armSwing = 0;
   }
 
   if (dive) {
@@ -370,9 +487,36 @@ export function drawBroadcastPlayer(
     crouch = 0;
   }
 
-  const hipY = footY - height * 0.46 + crouch - bob;
-  const shoulderY = footY - height * 0.76 + crouch - bob;
-  const headY = footY - height * 0.885 + crouch - bob;
+  const challengePose = options.challenge;
+  if (challengePose) {
+    const wave = challengeWave(challengePose.progress);
+    if (wave > 0) {
+      if (challengePose.action === 'tackle') {
+        // A lunge, added to whatever the body was already doing: the winning
+        // player is usually also the one who plays the next ball, and his
+        // strike still has to peak on the frame the ball leaves his foot.
+        legSwing += fx * height * 0.3 * wave;
+        legDepth *= 1 - wave;
+        crouch += wave * height * 0.07;
+        armRaise = Math.max(armRaise, wave * 0.4);
+      } else {
+        // The other half of the same moment: a body that has lost the ball
+        // and the balance with it. At a wide framing the stance is the whole
+        // silhouette — a player standing square on two feet is a player who
+        // has not been touched, and the stride stops with it.
+        crouch += wave * height * 0.09;
+        headDrop += wave * height * 0.035;
+        armRaise = Math.max(armRaise, wave * 0.62);
+        legSwing *= 1 - wave;
+        legDepth *= 1 - wave;
+        legSpreadScale = 1 + 0.8 * wave;
+      }
+    }
+  }
+
+  const hipY = footY - height * 0.46 + crouch - bob - jump;
+  const shoulderY = footY - height * 0.76 + crouch - bob - jump;
+  const headY = footY - height * 0.885 + crouch - bob - jump + headDrop;
   const lean = fx * height * 0.075 * moving;
 
   // Everything below is drawn upright. Portrait framing turns the whole
@@ -384,7 +528,11 @@ export function drawBroadcastPlayer(
   // the camera is low. A round shadow reads as a figure hovering off the turf.
   // The shadow stays on the turf while the body leaves it, so it tracks the
   // dive and fades as the keeper gets further off the ground.
-  const shadowFade = dive ? 1 / (1 + dive.lift / (height * 0.5)) : 1;
+  // The shadow stays on the turf while the body leaves it, so it tracks the
+  // dive and the celebration hop and fades as the figure gets further off the
+  // ground. Whichever of the two is higher owns the fade.
+  const liftPx = Math.max(dive ? dive.lift : 0, jump);
+  const shadowFade = 1 / (1 + liftPx / (height * 0.5));
   ctx.beginPath();
   ctx.ellipse(
     gx + lean * 0.4 + (dive ? dive.dx : 0),
@@ -405,7 +553,7 @@ export function drawBroadcastPlayer(
   }
 
   const legWidth = Math.max(0.8, height * 0.075);
-  const legSpread = hipHalf * 0.55;
+  const legSpread = hipHalf * 0.55 * legSpreadScale;
   const forwardSign = fx >= 0 ? 1 : -1;
   const drawLeg = (side: number, lateral: number, depth: number, tone: string): void => {
     const hipX = gx + side * legSpread;
@@ -415,7 +563,7 @@ export function drawBroadcastPlayer(
     // 0.24 this replaces lifted a ten-pixel player's foot 0.16 px — less than
     // the width of the leg it belongs to, so the stride had no vertical half.
     const forwardness = lateral * forwardSign + depth;
-    const legFootY = footY - Math.max(0, forwardness) * FOOT_LIFT_RATIO;
+    const legFootY = footY - jump - Math.max(0, forwardness) * FOOT_LIFT_RATIO;
     ctx.strokeStyle = tone;
     ctx.lineWidth = legWidth;
     ctx.lineCap = 'round';
@@ -554,7 +702,7 @@ export function drawBroadcastPlayer(
   // The squad number is printed on the shirt, not stuck on as a label: it
   // has to be legible enough to tell two players apart and quiet enough that
   // the eye still goes to the ball first.
-  if (height >= 15) {
+  if (height >= 15 && number !== undefined) {
     const fontSize = Math.max(5, Math.round(height * 0.17));
     ctx.font = 'bold ' + fontSize + 'px sans-serif';
     ctx.textAlign = 'center';
@@ -619,6 +767,13 @@ export function drawBroadcastPlayer(
   }
   };
 
+  if (alpha < 1) {
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    withUpright(ctx, gx, footY, orientation, paint);
+    ctx.restore();
+    return;
+  }
   withUpright(ctx, gx, footY, orientation, paint);
 }
 
@@ -770,26 +925,59 @@ export function drawBroadcastGoalCelebration(
   const farPost = view.at(goalEnd, 0.5 - halfSpan);
   const nearTop = nearPost.y - GOAL_HEIGHT_METERS * view.unitsPerMeter * nearPost.scale;
   const farTop = farPost.y - GOAL_HEIGHT_METERS * view.unitsPerMeter * farPost.scale;
+
+  // Where the ball is punching the net, in the mouth's own coordinates: the
+  // projection of the ball onto the line between the posts, and its height as
+  // a share of the bar. Both are read off the picture, so a ball in the top
+  // corner and a ball along the ground ripple two different nets.
+  const ball = options.ballGround;
+  const mouthLength = Math.hypot(farPost.x - nearPost.x, farPost.y - nearPost.y);
+  const along = mouthLength > 0.0001
+    ? ((ball.x - nearPost.x) * (farPost.x - nearPost.x) + (ball.y - nearPost.y) * (farPost.y - nearPost.y))
+      / (mouthLength * mouthLength)
+    : 0.5;
+  const ballHeightMeters = view.liftPixels(options.ballArcLift, ball.scale)
+    / (view.unitsPerMeter * ball.scale);
+  const impactAcross = clamp(along, 0, 1);
+  const impactUp = clamp(ballHeightMeters / GOAL_HEIGHT_METERS, 0, 1);
+
   ctx.strokeStyle = 'rgba(' + goldRgb + ',' + ((1 - t) * 0.8).toFixed(3) + ')';
   ctx.lineWidth = Math.max(0.5, unit * 0.06);
   ctx.beginPath();
-  for (let row = 1; row < 7; row++) {
-    const v = row / 7;
-    const wobble = Math.sin(t * 9 + row * 0.7) * unit * 0.28;
-    ctx.moveTo(nearPost.x, nearPost.y + (nearTop - nearPost.y) * v + wobble);
-    ctx.lineTo(farPost.x, farPost.y + (farTop - farPost.y) * v + wobble);
+  const NET_ROWS = 6;
+  const NET_COLUMNS = 4;
+  const NET_SEGMENTS = 10;
+  const ripple = (across: number, up: number): number =>
+    netRippleMeters({ across, up, t, impactAcross, impactUp }) * unit;
+  // Every thread is sampled along its length rather than drawn as one line, so
+  // the ripple is a pocket that travels outward from the ball instead of the
+  // whole net lifting in unison.
+  for (let row = 1; row <= NET_ROWS; row++) {
+    const up = row / (NET_ROWS + 1);
+    for (let step = 0; step <= NET_SEGMENTS; step++) {
+      const across = step / NET_SEGMENTS;
+      const baseY = nearPost.y + (farPost.y - nearPost.y) * across;
+      const topY = nearTop + (farTop - nearTop) * across;
+      const x = nearPost.x + (farPost.x - nearPost.x) * across;
+      const y = baseY + (topY - baseY) * up - ripple(across, up);
+      if (step === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
   }
-  for (let column = 1; column < 5; column++) {
-    const v = column / 5;
-    const x = nearPost.x + (farPost.x - nearPost.x) * v;
-    const bottom = nearPost.y + (farPost.y - nearPost.y) * v;
-    const top = nearTop + (farTop - nearTop) * v;
-    ctx.moveTo(x, bottom);
-    ctx.lineTo(x, top);
+  for (let column = 1; column <= NET_COLUMNS; column++) {
+    const across = column / (NET_COLUMNS + 1);
+    const x = nearPost.x + (farPost.x - nearPost.x) * across;
+    const bottom = nearPost.y + (farPost.y - nearPost.y) * across;
+    const top = nearTop + (farTop - nearTop) * across;
+    for (let step = 0; step <= NET_SEGMENTS; step++) {
+      const up = step / NET_SEGMENTS;
+      const y = bottom + (top - bottom) * up - ripple(across, up);
+      if (step === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
   }
   ctx.stroke();
 
-  const ball = options.ballGround;
   const ballLift = view.liftPixels(options.ballArcLift, ball.scale);
   const ballGlowRadius = unit * (0.9 + Math.sin(animFrame * 0.3) * 0.22);
   ctx.save();
@@ -812,20 +1000,33 @@ export function drawBroadcastGoalCelebration(
   });
 }
 
-/** Impact cue for a non-goal shot, sized against the projected pitch. */
+/**
+ * Impact cue for a non-goal shot, sized against the projected pitch.
+ *
+ * This used to be a diagram: a line from the goal line to the contact point
+ * for a save, a cross for a block, a dashed ring for a miss, all of it at full
+ * strength for the whole outcome window. It sat on top of the only thing that
+ * actually tells the viewer what happened — the keeper's body, the defender's
+ * body, the ball coming back off the woodwork — so the picture was explaining
+ * itself with a schematic instead of showing it.
+ *
+ * What is left is a contact glint: it is gone inside a third of the window,
+ * at half strength, and a miss gets nothing at all, because a ball that went
+ * wide has already drawn its own line.
+ */
 export function drawBroadcastShotOutcome(
   ctx: CanvasRenderingContext2D,
   remainingFrames: number,
   outcome: Exclude<ShotOutcome, 'goal'>,
   target: ProjectedPoint,
   unit: number,
-  attackingHome: boolean,
   orientation: PitchOrientation = 'landscape',
 ): void {
   const progress = 1 - remainingFrames / SHOT_OUTCOME_MAX_FRAMES;
-  const alpha = Math.max(0, 1 - progress);
+  const life = clamp(progress / 0.34, 0, 1);
+  if (life >= 1 || outcome === 'miss') return;
+  const alpha = (1 - life) * 0.5;
   const scale = clamp(unit / BASE_UNITS_PER_METER, 0.55, 2.6);
-  const goalLineX = attackingHome ? target.x - 14 * scale : target.x + 14 * scale;
 
   withUpright(ctx, target.x, target.y, orientation, () => {
   ctx.save();
@@ -833,34 +1034,22 @@ export function drawBroadcastShotOutcome(
   ctx.lineCap = 'round';
 
   if (outcome === 'save') {
+    // The hands, not a vector: a tight ring where the ball met them.
     ctx.strokeStyle = '#60a5fa';
-    ctx.lineWidth = 3 * scale;
+    ctx.lineWidth = 2 * scale;
     ctx.beginPath();
-    ctx.moveTo(goalLineX, target.y + 6 * scale);
-    ctx.lineTo(target.x, target.y);
+    ctx.arc(target.x, target.y, (3.5 + life * 5) * scale, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(target.x, target.y, (7 + progress * 7) * scale, 0, Math.PI * 2);
-    ctx.lineWidth = 1.5 * scale;
-    ctx.stroke();
-  } else if (outcome === 'block') {
+  } else {
     ctx.strokeStyle = '#fbbf24';
-    ctx.lineWidth = 2.5 * scale;
-    const radius = (5 + progress * 4) * scale;
+    ctx.lineWidth = 2 * scale;
+    const radius = (2.5 + life * 3) * scale;
     ctx.beginPath();
     ctx.moveTo(target.x - radius, target.y - radius);
     ctx.lineTo(target.x + radius, target.y + radius);
     ctx.moveTo(target.x + radius, target.y - radius);
     ctx.lineTo(target.x - radius, target.y + radius);
     ctx.stroke();
-  } else {
-    ctx.strokeStyle = '#cbd5e1';
-    ctx.lineWidth = 1.5 * scale;
-    ctx.setLineDash([3 * scale, 3 * scale]);
-    ctx.beginPath();
-    ctx.arc(target.x, target.y, (6 + progress * 10) * scale, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
   }
 
   ctx.restore();

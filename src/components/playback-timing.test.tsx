@@ -451,7 +451,7 @@ describe('MatchLive playback state machine', () => {
     expect(entries.length).toBeGreaterThan(14);
     expect(document.body.textContent).toContain('普通进攻播报 1');
     expect(document.body.textContent).toContain('普通进攻播报 14');
-    expect(document.body.textContent).toContain('比赛开球，双方开始试探');
+    expect(document.body.textContent).toContain('比赛开球。');
     expect(document.body.querySelector('[aria-label="本场完整播报"]')?.className).toContain('overflow-y-auto');
   });
 

@@ -145,10 +145,10 @@ export function buildLiveCommentary(context: CommentaryContext): string {
   if (!event) {
     // Structural boundaries win: a beat landing on the minute the second half
     // starts should not talk over the restart.
-    if (minute < 3) return '比赛开球，双方开始试探。';
-    if (minute === 46) return '下半场开始，比赛重新进入节奏。';
-    if (minute === 91) return '加时赛开始，双方的每一次选择都更加谨慎。';
-    if (minute === 106) return '加时赛下半场开始，比赛进入最后的较量。';
+    if (minute < 3) return '比赛开球。';
+    if (minute === 46) return '下半场开始。';
+    if (minute === 91) return '加时赛开始。';
+    if (minute === 106) return '加时赛下半场开始。';
     if (routineBeat) {
       return routineBeatLine(routineBeat, context.homeTeamId, homeTeamName, awayTeamName);
     }
@@ -186,7 +186,7 @@ export function buildLiveCommentary(context: CommentaryContext): string {
   if (event.type === 'miss') return `${event.description}，${teamName}错过了改写比分的机会。`;
   if (event.type === 'red_card') return `${event.description}，${teamName}接下来只能少一人作战。`;
   if (event.type === 'yellow_card') return event.description;
-  if (event.type === 'substitution') return `${event.description}，球队尝试改变场上节奏。`;
+  if (event.type === 'substitution') return event.description;
   return event.description;
 }
 

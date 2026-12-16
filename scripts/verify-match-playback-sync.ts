@@ -33,10 +33,10 @@ try {
       || state.action.progress >= 0.72
     ) return false;
     return document.querySelector('[aria-label="主队比分"]')?.textContent;
-  }, undefined, { timeout: 35_000 });
+  }, undefined, { timeout: 90_000 });
   if (await preImpact.jsonValue() !== '0') throw new Error('First goal committed before ball impact');
 
-  await page.waitForFunction(() => document.querySelector('[aria-label="主队比分"]')?.textContent === '1', undefined, { timeout: 8_000 });
+  await page.waitForFunction(() => document.querySelector('[aria-label="主队比分"]')?.textContent === '1', undefined, { timeout: 15_000 });
   const secondPreImpact = await page.waitForFunction(() => {
     const render = (window as typeof window & { render_game_to_text?: () => string }).render_game_to_text;
     if (!render) return false;
@@ -55,10 +55,10 @@ try {
       || state.action.progress >= 0.72
     ) return false;
     return document.querySelector('[aria-label="主队比分"]')?.textContent;
-  }, undefined, { timeout: 12_000 });
+  }, undefined, { timeout: 30_000 });
   if (await secondPreImpact.jsonValue() !== '1') throw new Error('Same-minute goals collapsed before second impact');
 
-  await page.waitForFunction(() => document.querySelector('[aria-label="主队比分"]')?.textContent === '2', undefined, { timeout: 8_000 });
+  await page.waitForFunction(() => document.querySelector('[aria-label="主队比分"]')?.textContent === '2', undefined, { timeout: 15_000 });
   const screenshot = '/tmp/football-match-playback-sync.png';
   await page.screenshot({ path: screenshot, animations: 'disabled' });
   await dialog.getByRole('button', { name: /跳过/ }).click();

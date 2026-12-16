@@ -105,6 +105,18 @@ export interface StadiumOptions {
    * a shot in a settled game is loud without being urgent.
    */
   tension?: number;
+  /**
+   * 0..1 how far the stand is on its feet for something that is not the ball
+   * — a card, a corner being set up, a save. `excitement` only knows about the
+   * ball, so without this the stand sits perfectly still through every one of
+   * those moments.
+   */
+  pulse?: number;
+  /**
+   * The viewer asked for less motion. The baked crowd stays; the people
+   * standing up and the bank of phone flashes do not.
+   */
+  reducedMotion?: boolean;
   frame?: number;
   seed?: number;
 }
@@ -594,10 +606,12 @@ function drawCrowdSurge(
   standHeight: number,
   options: StadiumOptions,
 ): void {
+  if (options.reducedMotion) return;
   const energy = Math.max(
     clamp01(options.excitement ?? 0),
     clamp01(options.tension ?? 0) * 0.8,
     clamp01(options.flash ?? 0),
+    clamp01(options.pulse ?? 0),
   );
   if (energy <= 0.04) return;
   const frame = options.frame ?? 0;
@@ -804,10 +818,15 @@ export function drawBroadcastStadium(
       ctx.fillRect(standLeft, 0, span, standHeight);
       ctx.restore();
     }
-    drawCrowdFlashes(
-      ctx, standLeft, span, standHeight, flash,
-      options.frame ?? 0, options.seed ?? 1,
-    );
+    // Phone flashes are the most aggressive motion on the canvas: a bank of
+    // white blooms re-rolling every third frame. A viewer who asked for less
+    // motion gets the colour wash and none of them.
+    if (!options.reducedMotion) {
+      drawCrowdFlashes(
+        ctx, standLeft, span, standHeight, flash,
+        options.frame ?? 0, options.seed ?? 1,
+      );
+    }
   }
 
   // Advertising boards, right behind the far touchline.

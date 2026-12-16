@@ -242,6 +242,45 @@ function setPieceRunUpTarget(
   return { x: lerp(start.x, source.x, eased), y: lerp(start.y, source.y, eased) };
 }
 
+/**
+ * The run an attacker makes in the box while a delivery is in the air.
+ *
+ * A corner used to be a crowd standing on marks: everyone walked to a spot
+ * during the setup window and then stood on it until the ball arrived, which
+ * is the one thing a corner never looks like. The marks stay exactly where
+ * they were — the delivery still meets a player who is where the ball is
+ * going — and what changes is the road each attacker takes to them.
+ *
+ * Three runs, chosen by slot so the box has a shape rather than a scrum:
+ * two that come across the front of the defenders from opposite sides, so
+ * their paths actually cross, and one that starts on the goal line and drops
+ * off it, which is the run a cutback is played to. The setup window walks
+ * everyone to the start of their run (`runProgress` 0) and the run-up plus the
+ * flight is what carries them onto the mark.
+ */
+function setPieceBoxRun(
+  mark: { x: number; y: number },
+  formIdx: number,
+  attackDirection: number,
+  runProgress: number,
+): { x: number; y: number } {
+  const kind = formIdx % 3;
+  // The lateral direction is fixed by slot, not by where the mark happens to
+  // fall: two attackers whose marks are on the same side of the box still
+  // have to come at them from opposite directions for the runs to cross.
+  const start = kind === 0
+    ? { x: mark.x - attackDirection * 0.05, y: mark.y + 0.07 }
+    : kind === 1
+      ? { x: mark.x - attackDirection * 0.04, y: mark.y - 0.07 }
+      : { x: mark.x + attackDirection * 0.05, y: mark.y };
+  const t = clamp(runProgress, 0, 1);
+  const eased = 1 - (1 - t) * (1 - t);
+  return {
+    x: clamp(lerp(start.x, mark.x, eased), 0.03, 0.97),
+    y: clamp(lerp(start.y, mark.y, eased), 0.05, 0.95),
+  };
+}
+
 export function setPiecePlayerTarget(
   playerIndex: number,
   isHomeTeam: boolean,
@@ -249,6 +288,7 @@ export function setPiecePlayerTarget(
   phase: PassPhase,
   formation: FormationSlot[] = BASE_FORMATION,
   releaseProgress = 1,
+  runProgress = 1,
 ): { x: number; y: number } | undefined {
   if (!phase.setPiece) return undefined;
   const formIdx = playerIndex % 11;
@@ -294,10 +334,15 @@ export function setPiecePlayerTarget(
       y: formation[formIdx].y,
     };
     const lane = 0.28 + ((formIdx * 7) % 5) * 0.11;
-    return {
-      x: attackGoalX - attackDirection * (0.07 + ((formIdx * 7) % 3) * 0.025),
-      y: Math.max(0.24, Math.min(0.76, lane)),
-    };
+    return setPieceBoxRun(
+      {
+        x: attackGoalX - attackDirection * (0.07 + ((formIdx * 7) % 3) * 0.025),
+        y: Math.max(0.24, Math.min(0.76, lane)),
+      },
+      formIdx,
+      attackDirection,
+      runProgress,
+    );
   }
 
   if (role === 'GK') return { x: ownGoalX, y: 0.5 };

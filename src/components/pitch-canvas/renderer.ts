@@ -108,7 +108,11 @@ export function drawShotOutcomeLabel(
   canvasHeight: number,
 ): void {
   const progress = 1 - remainingFrames / SHOT_OUTCOME_MAX_FRAMES;
-  const alpha = Math.max(0, Math.min(1, (1 - progress) * 1.45));
+  // The tag used to sit at full strength for most of the outcome window,
+  // which is a caption drawn on top of the picture it is captioning. It still
+  // has to be readable, so it holds for the first two fifths and then gets
+  // out of the way of the bodies and the ball.
+  const alpha = Math.max(0, Math.min(0.82, (0.62 - progress) / 0.22));
   const label = outcome === 'save' ? '扑救' : outcome === 'block' ? '封堵' : '偏出';
   const color = outcome === 'save' ? '#bfdbfe' : outcome === 'block' ? '#fde68a' : '#e2e8f0';
   const border = outcome === 'save' ? '#60a5fa' : outcome === 'block' ? '#fbbf24' : '#94a3b8';

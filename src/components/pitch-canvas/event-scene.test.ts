@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MatchEvent } from '../../types/match';
 import { actorsForEvent, findEventScene, findEventScenes, sceneForEvent } from './event-scene';
-import { GOAL_MOUTH_SPAN } from './keeper-action';
+import { GOAL_MOUTH_SPAN, POST_HALF_SPAN, WOODWORK_BAND, hitsWoodwork } from './keeper-action';
 import { generateSequence } from './sequence';
 
 function event(type: MatchEvent['type'], teamId: string, minute = 30): MatchEvent {
@@ -210,6 +210,22 @@ describe('event-directed pitch scenes', () => {
 
     expect(first?.target.x).toBeGreaterThan(1);
     expect(first?.key).not.toBe(second?.key);
+  });
+
+  it('spreads misses across the woodwork, the post and nowhere near', () => {
+    const targets = Array.from({ length: 240 }, (_, index) => {
+      const scene = sceneForEvent(event('miss', 'HOME', 40 + index), 'HOME', index);
+      return scene?.target.y ?? 0.5;
+    });
+    const offsets = targets.map(targetY => Math.abs(targetY - 0.5));
+
+    // A miss is never drawn as a ball that was on target...
+    expect(Math.min(...offsets)).toBeGreaterThan(POST_HALF_SPAN);
+    // ...some come off the frame, some are close enough to dive for, and some
+    // are nobody's business.
+    expect(targets.filter(hitsWoodwork).length).toBeGreaterThan(20);
+    expect(offsets.filter(offset => offset > POST_HALF_SPAN + WOODWORK_BAND && offset < 0.1).length).toBeGreaterThan(30);
+    expect(offsets.filter(offset => offset > 0.13).length).toBeGreaterThan(60);
   });
 
   it('uses a single-shot penalty sequence from the spot', () => {

@@ -96,7 +96,7 @@ describe('live commentary', () => {
 
     expect(history).toHaveLength(6);
     expect(history.map(entry => entry.text)).toEqual(expect.arrayContaining([
-      '比赛开球，双方开始试探。',
+      '比赛开球。',
       '主队与客队战成 0:0。',
       '主队 1:0 领先客队。',
       '客队远射稍稍偏出，客队错过了改写比分的机会。',
@@ -164,9 +164,9 @@ describe('routine beat commentary', () => {
 
   it('still marks the structural minutes itself', () => {
     expect(buildLiveCommentary({ ...beatBase, event: null, minute: 46, routineBeat: beat('foul', 'home', 46) }))
-      .toBe('下半场开始，比赛重新进入节奏。');
+      .toBe('下半场开始。');
     expect(buildLiveCommentary({ ...beatBase, event: null, minute: 1, routineBeat: null }))
-      .toBe('比赛开球，双方开始试探。');
+      .toBe('比赛开球。');
   });
 
   it('falls back to the score when the minute carries no beat', () => {

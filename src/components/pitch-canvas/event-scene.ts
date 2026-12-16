@@ -1,6 +1,6 @@
 import type { MatchEvent } from '../../types/match';
 import { eventAttacksForHome, isDefendingShotEvent, isShotEvent } from '../../engine/match/event-taxonomy';
-import { GOAL_MOUTH_SPAN } from './keeper-action';
+import { GOAL_MOUTH_SPAN, POST_HALF_SPAN, WOODWORK_BAND } from './keeper-action';
 import { seededRand } from './math';
 
 export type ShotOutcome = 'goal' | 'save' | 'block' | 'miss';
@@ -80,6 +80,28 @@ function outcomeFor(event: MatchEvent): SceneOutcome {
   return 'save';
 }
 
+/**
+ * How far from the middle of the goal a miss finishes, as a pitch-width
+ * fraction.
+ *
+ * There are three kinds of miss and only one of them is interesting to watch.
+ * A ball off the woodwork is the one everybody remembers; a ball just wide of
+ * a post is the one the keeper dives for; and a ball three metres wide is the
+ * one nobody looks at. Sending every miss down that last road — which is what
+ * a single 0.13-0.18 spread did — made the renderer draw a keeper standing
+ * still while the ball sailed past a post it was never near.
+ *
+ * All three stay outside the mouth (half of which is `POST_HALF_SPAN`), so a
+ * miss can never be drawn as a ball that was on target.
+ */
+function missSpread(seed: number): number {
+  const band = seededRand(seed + 5);
+  const within = seededRand(seed + 6);
+  if (band < 0.22) return POST_HALF_SPAN + 0.002 + within * (WOODWORK_BAND - 0.002);
+  if (band < 0.52) return POST_HALF_SPAN + WOODWORK_BAND + within * 0.03;
+  return 0.13 + within * 0.05;
+}
+
 export function sceneForEvent(event: MatchEvent, homeTeamId: string, ordinal?: number): EventScene | null {
   const key = `${ordinal ?? 'direct'}:${event.minute}:${event.type}:${event.teamId}:${event.playerId ?? ''}`;
 
@@ -122,9 +144,10 @@ export function sceneForEvent(event: MatchEvent, homeTeamId: string, ordinal?: n
         ? (event.setPiece.side === 'left' ? 0.62 : 0.38)
         : 0.46 + seededRand(seed + 4) * 0.08
     : outcome === 'miss'
-    // Clearly outside the post (the goal mouth spans 0.446-0.554) with enough
-    // seeded spread that repeated misses do not all trace the same line.
-    ? 0.5 + (seededRand(seed + 1) > 0.5 ? 1 : -1) * (0.13 + seededRand(seed + 5) * 0.05)
+    // Outside the post (the goal mouth spans 0.446-0.554) and spread across
+    // the three kinds of miss, so repeated misses do not all trace the same
+    // line and some of them come off the frame.
+    ? 0.5 + (seededRand(seed + 1) > 0.5 ? 1 : -1) * missSpread(seed)
     : outcome === 'block'
       ? 0.46 + seededRand(seed + 2) * 0.08
       // A saved shot is on target: the keeper reached a ball that was going

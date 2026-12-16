@@ -6,9 +6,11 @@ import {
   STRIDE_RATE_SPRINT,
   STRIDE_RATE_WALK,
   strideRateFor,
+  type BroadcastChallengePose,
+  type BroadcastPlayerAction,
 } from './broadcast-figures';
 import { createBroadcastView } from './broadcast-view';
-import { rigForMoment } from './projection';
+import { CAMERA_RIGS, rigForMoment } from './projection';
 
 const W = 520;
 const H = 344;
@@ -27,15 +29,28 @@ interface Segment {
   x1: number;
   y1: number;
   round: boolean;
+  /** Stroke width at the moment the segment was drawn: legs, arms and the
+   * torso outline are all round-capped at some point, and this is what tells
+   * them apart. */
+  width: number;
 }
 
 /**
  * A canvas context that records the stroked line segments instead of drawing
  * them, so a test can measure what the figure actually put on the pitch.
  */
-function recordingContext(): { ctx: CanvasRenderingContext2D; segments: Segment[] } {
+function recordingContext(): {
+  ctx: CanvasRenderingContext2D;
+  segments: Segment[];
+  texts: string[];
+  alphas: number[];
+} {
   const segments: Segment[] = [];
+  const texts: string[] = [];
+  const alphas: number[] = [];
+  const alphaStack: number[] = [];
   let from: { x: number; y: number } | null = null;
+  let path: { x0: number; y0: number; x1: number; y1: number }[] = [];
   let round = false;
   const target = {
     fillStyle: '',
@@ -49,16 +64,31 @@ function recordingContext(): { ctx: CanvasRenderingContext2D; segments: Segment[
     globalCompositeOperation: 'source-over',
     get lineCap() { return round ? 'round' : 'butt'; },
     set lineCap(value: string) { round = value === 'round'; },
-    beginPath() { from = null; },
+    beginPath() { from = null; path = []; },
     moveTo(x: number, y: number) { from = { x, y }; },
     lineTo(x: number, y: number) {
-      if (from) segments.push({ x0: from.x, y0: from.y, x1: x, y1: y, round });
+      if (!from) return;
+      path.push({ x0: from.x, y0: from.y, x1: x, y1: y });
+      from = { x, y };
     },
-    stroke() {},
-    fill() {},
+    // Only what is actually stroked reaches the record: the shorts, the shirt
+    // and the kit pattern are filled shapes whose edges are not drawn, and
+    // recording them anyway made a standing figure look like it had feet in
+    // the air.
+    stroke() {
+      for (const segment of path) segments.push({ ...segment, round, width: target.lineWidth });
+      // The opacity each stroke was actually drawn at, so a figure that fades
+      // can be told from one that is simply drawn.
+      alphas.push(target.globalAlpha);
+      path = [];
+    },
+    fill() { path = []; },
     closePath() {},
-    save() {},
-    restore() {},
+    save() { alphaStack.push(target.globalAlpha); },
+    restore() {
+      const previous = alphaStack.pop();
+      if (previous !== undefined) target.globalAlpha = previous;
+    },
     translate() {},
     rotate() {},
     scale() {},
@@ -68,11 +98,11 @@ function recordingContext(): { ctx: CanvasRenderingContext2D; segments: Segment[
     strokeRect() {},
     arc() {},
     ellipse() {},
-    fillText() {},
-    strokeText() {},
+    fillText(text: string) { texts.push(text); },
+    strokeText(text: string) { texts.push(text); },
     measureText: () => ({ width: 10 }),
   };
-  return { ctx: target as unknown as CanvasRenderingContext2D, segments };
+  return { ctx: target as unknown as CanvasRenderingContext2D, segments, texts, alphas };
 }
 
 function drawRunner(dirX: number, dirY: number, speed: number, stridePhase: number) {
@@ -161,5 +191,208 @@ describe('broadcast figure stride', () => {
     expect(FULL_SPRINT / SPRINT_REFERENCE_SPEED).toBeGreaterThan(1);
     expect(MIDFIELDER_JOG / SPRINT_REFERENCE_SPEED).toBeGreaterThan(0.4);
     expect(MIDFIELDER_JOG / SPRINT_REFERENCE_SPEED).toBeLessThan(0.75);
+  });
+});
+
+/**
+ * A figure in a given pose, measured by the strokes it puts on the pitch.
+ *
+ * Legs and arms are both round-capped strokes, so they are told apart by the
+ * width they are drawn with — the leg is always the wider of the two.
+ */
+function drawActor(
+  action: BroadcastPlayerAction | undefined,
+  actionProgress: number,
+  frame: number,
+  speed = 0,
+  challenge?: BroadcastChallengePose,
+) {
+  const view = createBroadcastView(rigForMoment('wide', true, 0.5, false), W, H, 'landscape');
+  const ground = view.at(0.5, 0.5);
+  const { ctx, segments } = recordingContext();
+  drawBroadcastPlayer(ctx, {
+    view,
+    ground,
+    dirX: 1,
+    dirY: 0,
+    color: '#2563eb',
+    number: 9,
+    seed: 0,
+    frame,
+    stridePhase: 0,
+    speed,
+    hasBall: false,
+    highlighted: false,
+    featured: false,
+    teamSide: 'home',
+    action,
+    actionProgress,
+    challenge,
+  });
+  const height = broadcastPlayerHeight(view, ground);
+  const legWidth = Math.max(0.8, height * 0.075);
+  const armWidth = Math.max(0.7, height * 0.055);
+  const legs = segments.filter(segment => segment.round && segment.width === legWidth);
+  const arms = segments.filter(segment => segment.round && segment.width === armWidth);
+  return {
+    height,
+    legs,
+    arms,
+    /** How far the feet are off the turf, in drawing units. */
+    footLift: Math.max(0, ...legs.map(leg => ground.y - leg.y1)),
+    /** Where the hips are, which is what a crouch moves. */
+    hipY: Math.max(...legs.map(leg => leg.y0)),
+    /** True when a hand ends above the shoulder it hangs from. */
+    handsUp: arms.filter(arm => arm.y1 < arm.y0).length,
+    /** How far apart the hips are drawn, which is what a widened stance moves. */
+    stance: Math.max(...legs.map(leg => leg.x0)) - Math.min(...legs.map(leg => leg.x0)),
+    /** How far the leading foot reaches along the facing. */
+    reach: Math.max(...legs.map(leg => leg.x1 - leg.x0)),
+  };
+}
+
+describe('goal celebration poses', () => {
+  it('lifts a celebrating player off the turf with both hands up', () => {
+    let peak = drawActor('celebrate', 1, 0);
+    for (let frame = 1; frame <= 60; frame += 1) {
+      const drawn = drawActor('celebrate', 1, frame);
+      if (drawn.footLift > peak.footLift) peak = drawn;
+    }
+
+    // The hop is 0.16 of the height at the top of its cycle; a standing
+    // figure puts its feet exactly on the ground.
+    expect(peak.footLift).toBeGreaterThan(peak.height * 0.1);
+    expect(peak.handsUp).toBe(2);
+    expect(drawActor(undefined, 0, 0).footLift).toBe(0);
+  });
+
+  it('keeps a celebrating player on the ground until the pose has ramped in', () => {
+    const ramping = drawActor('celebrate', 0, 0);
+
+    expect(ramping.footLift).toBe(0);
+    expect(ramping.handsUp).toBe(0);
+  });
+
+  it('shrinks the hop for a player who is still sprinting', () => {
+    const still = drawActor('celebrate', 1, 14);
+    const running = drawActor('celebrate', 1, 14, FULL_SPRINT);
+
+    expect(running.footLift).toBeLessThan(still.footLift);
+    expect(running.handsUp).toBe(2);
+  });
+
+  it('sinks a beaten keeper instead of leaving them standing', () => {
+    const standing = drawActor(undefined, 0, 0);
+    const beaten = drawActor('dejected', 1, 0);
+
+    expect(beaten.hipY - standing.hipY).toBeGreaterThan(standing.height * 0.04);
+    // Nothing to reach for: the arms stay down.
+    expect(beaten.handsUp).toBe(0);
+    expect(beaten.footLift).toBe(0);
+  });
+});
+
+describe('challenge poses', () => {
+  it('lunges further than the same body standing still', () => {
+    const standing = drawActor(undefined, 0, 0);
+    const lunging = drawActor(undefined, 0, 0, 0, { action: 'tackle', progress: 1 / 3 });
+
+    expect(lunging.reach).toBeGreaterThan(standing.reach + lunging.height * 0.2);
+    expect(lunging.hipY).toBeGreaterThan(standing.hipY);
+  });
+
+  it('widens the stance of the player who lost the ball', () => {
+    const standing = drawActor(undefined, 0, 0);
+    const stumbling = drawActor(undefined, 0, 0, 0, { action: 'stumble', progress: 1 / 3 });
+
+    expect(stumbling.stance).toBeGreaterThan(standing.stance * 1.5);
+    expect(stumbling.handsUp).toBe(2);
+    expect(stumbling.hipY).toBeGreaterThan(standing.hipY);
+  });
+
+  it('lands the lunge in the first third and has recovered by the end', () => {
+    const start = drawActor(undefined, 0, 0, 0, { action: 'tackle', progress: 0 });
+    const peak = drawActor(undefined, 0, 0, 0, { action: 'tackle', progress: 1 / 3 });
+    const end = drawActor(undefined, 0, 0, 0, { action: 'tackle', progress: 1 });
+
+    expect(start.reach).toBeCloseTo(0, 6);
+    expect(end.reach).toBeCloseTo(0, 6);
+    expect(peak.reach).toBeGreaterThan(peak.height * 0.2);
+  });
+
+  it('leaves the strike alone when the winner is also the passer', () => {
+    // The player who wins the ball is usually the one who plays the next
+    // pass, so the kick has to survive the lunge rather than be replaced.
+    const pass = drawActor('pass', 0.5, 0);
+    const passAndTackle = drawActor('pass', 0.5, 0, 0, { action: 'tackle', progress: 1 / 3 });
+
+    expect(pass.reach).toBeGreaterThan(pass.height * 0.15);
+    expect(passAndTackle.reach).toBeGreaterThan(pass.reach);
+  });
+});
+
+describe('a figure that is not a player', () => {
+  it('prints a squad number on a player and none on the referee', () => {
+    const view = createBroadcastView(CAMERA_RIGS.box, W, H, 'landscape');
+    const ground = view.at(0.5, 0.5);
+    const draw = (number?: number): string[] => {
+      const { ctx, texts } = recordingContext();
+      drawBroadcastPlayer(ctx, {
+        view,
+        ground,
+        dirX: 1,
+        dirY: 0,
+        color: '#111827',
+        number,
+        seed: 40,
+        frame: 0,
+        stridePhase: 0,
+        speed: 0,
+        hasBall: false,
+        highlighted: false,
+        featured: false,
+        teamSide: 'official',
+      });
+      return texts;
+    };
+
+    expect(broadcastPlayerHeight(view, ground)).toBeGreaterThanOrEqual(15);
+    expect(draw(9)).toContain('9');
+    expect(draw(undefined)).toHaveLength(0);
+  });
+
+  it('fades a figure out instead of popping it off the pitch', () => {
+    const view = createBroadcastView(rigForMoment('wide', true, 0.5, false), W, H, 'landscape');
+    const ground = view.at(0.5, 0.5);
+    const draw = (alpha: number) => {
+      const { ctx, segments, alphas } = recordingContext();
+      drawBroadcastPlayer(ctx, {
+        view,
+        ground,
+        dirX: 1,
+        dirY: 0,
+        color: '#2563eb',
+        number: 9,
+        seed: 3,
+        frame: 0,
+        stridePhase: 0,
+        speed: 0,
+        hasBall: false,
+        highlighted: false,
+        featured: false,
+        teamSide: 'home',
+        alpha,
+      });
+      return { segments, alphas };
+    };
+    const opaque = draw(1);
+    const fading = draw(0.4);
+    const gone = draw(0);
+
+    expect(opaque.segments.length).toBeGreaterThan(0);
+    expect(opaque.alphas.every(alpha => alpha === 1)).toBe(true);
+    expect(fading.segments.length).toBeGreaterThan(0);
+    expect(fading.alphas.every(alpha => Math.abs(alpha - 0.4) < 1e-9)).toBe(true);
+    expect(gone.segments).toHaveLength(0);
   });
 });

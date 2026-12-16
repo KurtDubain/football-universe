@@ -16,6 +16,7 @@ import { STANDARD_PITCH_LENGTH_METERS, STANDARD_PITCH_WIDTH_METERS } from './geo
 import { drawTeamCrest } from './team-crest';
 import { badgeShade } from '../team-badge-geometry';
 import type { BroadcastView } from './broadcast-view';
+import type { GoalFrameShake } from './goal-impact';
 
 const STRIPE_COUNT = 10;
 const GRASS_DARK = '#164327';
@@ -196,7 +197,12 @@ function drawMarkings(ctx: CanvasRenderingContext2D, view: BroadcastView): void 
  * the near one, and raised along the screen vertical rather than the drawing
  * one so a portrait frame does not lay the frame on its side.
  */
-function drawGoal(ctx: CanvasRenderingContext2D, view: BroadcastView, end: 0 | 1): void {
+function drawGoal(
+  ctx: CanvasRenderingContext2D,
+  view: BroadcastView,
+  end: 0 | 1,
+  shake?: GoalFrameShake,
+): void {
   const inward = end === 0 ? 1 : -1;
   const backU = end - inward * (GOAL_DEPTH_M / LENGTH_M);
   const nearV = 0.5 + GOAL_MOUTH_SPAN / 2;
@@ -246,7 +252,11 @@ function drawGoal(ctx: CanvasRenderingContext2D, view: BroadcastView, end: 0 | 1
   }
   ctx.stroke();
 
-  // Frame.
+  // Frame. A ball off the woodwork knocks the whole frame off its line for a
+  // few frames; the net volume above stays where it is, because the net is
+  // what absorbs the hit and the frame is what rings.
+  ctx.save();
+  ctx.translate(shake?.x ?? 0, shake?.y ?? 0);
   ctx.strokeStyle = 'rgba(248,252,246,0.9)';
   ctx.lineWidth = 1.8;
   ctx.lineCap = 'round';
@@ -264,6 +274,7 @@ function drawGoal(ctx: CanvasRenderingContext2D, view: BroadcastView, end: 0 | 1
   ctx.moveTo(top[1].x, top[1].y);
   ctx.lineTo(top[2].x, top[2].y);
   ctx.stroke();
+  ctx.restore();
 }
 
 export interface BroadcastPitchOptions {
@@ -271,6 +282,11 @@ export interface BroadcastPitchOptions {
   flagColor?: string;
   /** Home crest painted into the centre circle. */
   crest?: PaintedCrest;
+  /**
+   * The goal that has just been hit, and how far its frame is knocked off
+   * line this frame. Omitted means both goals are standing still.
+   */
+  goalShake?: GoalFrameShake & { end: 0 | 1 };
 }
 
 export interface PaintedCrest {
@@ -366,8 +382,8 @@ export function drawBroadcastPitch(
   ctx.restore();
 
   drawMarkings(ctx, view);
-  drawGoal(ctx, view, 0);
-  drawGoal(ctx, view, 1);
+  drawGoal(ctx, view, 0, options.goalShake?.end === 0 ? options.goalShake : undefined);
+  drawGoal(ctx, view, 1, options.goalShake?.end === 1 ? options.goalShake : undefined);
 
   if (options.flagColor) {
     ctx.fillStyle = options.flagColor;

@@ -736,6 +736,32 @@ export function retargetPassToReceiver(
 ): PassPhase {
   if (!receiverPosition) return phase;
   if (phase.kind === 'pass' && phase.targetOverride) {
+    // A dead ball is delivered where the set piece is aimed, and that is a
+    // fact the plan already carries. Re-aiming reads the receiver's live
+    // position, and for a corner that position is from before the cut: the
+    // retarget runs before the staging walks the box into place, so the
+    // delivery was aimed at wherever the nominal receiver happened to be
+    // standing when the previous scene ended — measured at 35-40 m from the
+    // goal it was supposed to be crossed into.
+    if (phase.setPiece) {
+      // The flight still has to follow the distance the ball actually
+      // travels, or a 24 m corner crosses the pitch in the 32 frames the plan
+      // assumed for a ball nobody had measured. The setup window and the
+      // run-up are untouched: they are the release delay.
+      const releasePoint = phase.sourceOverride;
+      if (!releasePoint) return phase;
+      const metres = Math.hypot(
+        (phase.targetOverride.x - releasePoint.x) * 105,
+        (phase.targetOverride.y - releasePoint.y) * 68,
+      );
+      const flight = passFlightFrames(
+        metres,
+        passSpeedMps(metres, phase.speedCeilingMps ?? DELIVERY_CEILING_MPS),
+        0.5,
+      );
+      const duration = (phase.releaseDelayFrames ?? 0) + flight;
+      return duration === phase.duration ? phase : { ...phase, duration };
+    }
     // A build-up pass goes to whoever is actually forward now. The planned
     // receiver was chosen when the move was built, and by the time the ball
     // reaches them they have often dropped back behind it — which is what

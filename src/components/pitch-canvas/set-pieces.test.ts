@@ -68,6 +68,62 @@ describe('set-piece presentation sequences', () => {
     expect(new Set(wall.map(target => target.y)).size).toBe(4);
   });
 
+  it('gives the box a run to make instead of a mark to stand on', () => {
+    const phase = generateSetPieceSequence(17, {
+      attackingHome: true,
+      setPiece: 'corner',
+      side: 'left',
+      delivery: 'near_post',
+      forceShot: true,
+      creatorIdx: 7,
+      shooterIdx: 9,
+    }).phases[0];
+    // Two midfielders and a forward who are not the taker, i.e. the players
+    // the delivery is actually aimed into.
+    const slots = [6, 8, 10];
+    const settled = slots.map(slot => setPiecePlayerTarget(slot, true, 'MF', phase, undefined, 1, 1)!);
+    const starts = slots.map(slot => setPiecePlayerTarget(slot, true, 'MF', phase, undefined, 1, 0)!);
+
+    for (let index = 0; index < slots.length; index += 1) {
+      // Nobody starts on their mark...
+      expect(Math.hypot(starts[index].x - settled[index].x, starts[index].y - settled[index].y))
+        .toBeGreaterThan(0.03);
+      // ...and everybody is back on it by the time the ball arrives.
+      expect(setPiecePlayerTarget(slots[index], true, 'MF', phase, undefined, 1, 1))
+        .toEqual(settled[index]);
+    }
+    // The runs cross: at least two of them move in opposite directions
+    // across the box, and one of them drops off the goal line.
+    const lateral = starts.map((start, index) => start.y - settled[index].y);
+    expect(lateral.some(offset => offset > 0.02)).toBe(true);
+    expect(lateral.some(offset => offset < -0.02)).toBe(true);
+    const depth = starts.map((start, index) => start.x - settled[index].x);
+    expect(depth.some(offset => offset > 0.02)).toBe(true);
+  });
+
+  it('keeps every run inside the pitch', () => {
+    const phase = generateSetPieceSequence(17, {
+      attackingHome: true,
+      setPiece: 'corner',
+      side: 'left',
+      delivery: 'far_post',
+      forceShot: true,
+      creatorIdx: 7,
+      shooterIdx: 9,
+    }).phases[0];
+
+    for (let slot = 0; slot < 11; slot += 1) {
+      for (const progress of [0, 0.25, 0.5, 0.75, 1]) {
+        const target = setPiecePlayerTarget(slot, true, 'FW', phase, undefined, 1, progress);
+        if (!target) continue;
+        expect(target.x).toBeGreaterThanOrEqual(0.03);
+        expect(target.x).toBeLessThanOrEqual(0.97);
+        expect(target.y).toBeGreaterThanOrEqual(0.05);
+        expect(target.y).toBeLessThanOrEqual(0.95);
+      }
+    }
+  });
+
   it('stages a distant actor just outside their mark, already moving toward it', () => {
     const staged = stageSetPieceActor({ x: 0.2, y: 0.5 }, { x: 0.9, y: 0.5 }, 0.001);
 

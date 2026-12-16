@@ -204,6 +204,33 @@ describe('pitch player movement', () => {
     expect(Math.abs(held.by - 140)).toBeLessThan(2);
   });
 
+  it('brings a ball off the woodwork back into the field', () => {
+    const target = { x: 505, y: 140 };
+    const woodwork = computePostShotBallPosition({
+      outcome: 'miss', target, attackingHome: true, progress: 1, seed: 5, woodwork: true,
+    });
+    const wide = computePostShotBallPosition({
+      outcome: 'miss', target, attackingHome: true, progress: 1, seed: 5,
+    });
+
+    // Off the post the ball comes back out; past it the ball carries on.
+    expect(woodwork.bx).toBeLessThan(target.x - 20);
+    expect(wide.bx).toBeGreaterThanOrEqual(target.x);
+  });
+
+  it('parries a save the way the keeper was already going', () => {
+    const target = { x: 500, y: 140 };
+    const outward = computePostShotBallPosition({
+      outcome: 'save', target, attackingHome: true, progress: 1, seed: 2, bodyY: 120,
+    });
+    const inward = computePostShotBallPosition({
+      outcome: 'save', target, attackingHome: true, progress: 1, seed: 2, bodyY: 160,
+    });
+
+    expect(outward.by).toBeGreaterThan(target.y);
+    expect(inward.by).toBeLessThan(target.y);
+  });
+
   it('carries possession forward without leaving the pitch', () => {
     expect(computeCarryTarget({ x: 0.5, y: 0.4 }, true, 1, 0.03)).toEqual({ x: 0.53, y: 0.4 });
     expect(computeCarryTarget({ x: 0.04, y: 0.4 }, false, 1, 0.03).x).toBe(0.03);
