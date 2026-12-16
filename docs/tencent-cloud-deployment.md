@@ -1,5 +1,17 @@
 # 腾讯云部署与维护
 
+2026-12-16 20:23（北京时间）已更新**个人版**，应用版本 **4.84.0**，公开品牌为《下一季见：足球编年史》，继续开启 ICP 页脚。
+本次从干净的 `main/38e54e0` 构建（`PERSONAL_SITE_URL=https://football.dyp02.vip`、`ENABLE_ICP_FILING=true`、`VITE_ENABLE_AUDIT=false`、`VERCEL_GIT_COMMIT_SHA` 为完整提交号 `38e54e08e9bd78a4be7e58964968139e4193132f`），只更新 `football.dyp02.vip`；参赛版 `cup.dyp02.vip` 未构建、未上传、未切换，`current` 软链时间戳仍是 2026-09-25 19:25。
+本轮直接提交在 `main` 上（`38e54e0`，父提交 `e24df4b`），先推送到 `origin/main`（`e24df4b..38e54e0`）再构建发布，发布来源就是 `main` 的 HEAD；没有特性分支，也没有合并提交。
+这一版把直播画面的战术姿态差从中场纵深 6.9 米 / 后卫宽度 8.1 米放大到 10.5 米 / 12.1 米（3.3 → 5.0 个球员身高），并把早已实现的传中弧线高度与 playOrigin 接入变成屏幕尺度门禁（传中抬升 ≥ 4 个球半径、反击 ≤ 3、战术与边线机位姿态差 ≥ 4 / ≥ 3 个球员身高，禁区机位只断言 ≥ 2 并写明原因），补上「球员不瞬移」与「画质切换单帧尺寸变化 ≤ 2%」两条观感断言；新增 `src/feedback/crowd-reaction.ts`，用纯 TypeScript 合成嘘声 / 叹息 / 鼓掌三种可辨反应并按看台分边，替换掉此前所有非进球事件共用的同一段滤波噪声（电平按进球咆哮校准，三个缓冲区在开场哨预建）；典礼封盘页与环球闭幕页先把冠军牌单独印出并定格 1.8 / 2.2 秒再排其余部分（杯赛印章不加定格，reduced-motion 下牌子尺寸不变只去掉定格），典礼时长上限从 2800 / 3600 毫秒上调到 3000 / 4000 毫秒。`SAVE_SCHEMA_VERSION` 保持 26，未新增或改名任何存档字段，不消耗模拟随机数。
+**门禁是在主仓 `main` 上重跑的**：`typecheck`（`tsc -b`）、`lint`（需加忽略项 `--ignore-pattern 'output/**' --ignore-pattern '.worktrees/**'`）、`test`（201 文件 / 1,784 测试）、`changelog:check`（v4.84.0，5 条，`CHANGELOG_BASE=e24df4b`）、`docs:check`（v4.84.0，86,934 行 / 319 文件 / 201 测试文件）、`scripts:check`、`audio:check`（15 轨 / 4.08 MiB）、`BUILD_TARGET=personal editions:check`（`passed: true`，141 文件 / 326 模块）、`BUILD_TARGET=personal budgets:check`（`passed: true`，`violations: []`）。本轮未跑 `audit:player-performance`：改动只在画面、声音与典礼界面，不碰模拟与评分。
+体积预算实测：entryJs 194,273 / 210,000（gzip 61,305 / 66,000）、initialJs 511,267 / 515,000（gzip 173,291 / 176,000，26 个块）、CSS 202,751 / 204,000（gzip 31,120 / 31,744）、PWA 预缓存 93 条 / 2,095,499 字节（上限 94 条 / 2,150,000）。首屏 JS 字节数与 v4.83.0 完全相同——新增代码全部落在懒加载的 `MatchLive` 与典礼 chunk 里。
+切换后 `current` 指向 `v4.84.0-38e54e0-20261216`，`previous` 保留 `v4.83.0-9716020-20261216` 供回滚。
+发布包 6,163,775 字节，SHA-256 `f615b2e0bb88cebe4eb13883a56db8a8eca6d51674b08a1508f8667380b0b4ae`，上传前后本地与服务器各复算一次一致；服务器 141 个文件逐个复算与本地清单零差异（比对时两端都须 `LC_ALL=C sort`，否则 macOS 的 BSD sort 与 GNU sort 会给出假的 diff）。
+线上核验：`/healthz` 返回 `football-personal-ok`，`/version.json` 读 4.84.0 且 buildId 为 `personal:personal-v1:personal:38e54e08e9bd78a4be7e58964968139e4193132f`；`index.html` 引用的 27 个资产从线上下载复算零不一致且全部 200；`MatchLive-DbhygIG8.js`（172,327 字节）与典礼懒加载 chunk（`CeremonyOverlay-C-qijQkq.js` / `CeremonyOverlay-CUUssuhY.css`）单独取回复算也全部 200 且与本地一致，线上 chunk 内能取到 `boo` / `groan` / `applause` 三种反应键；`releases` 24 个。
+发布脚本切换前 `nginx -t` 通过；Nginx 未重启（master 启动时间 2026-10-01 11:24:50，早于本次切换），磁盘可用 21 GB。发布前资源记录：`/www/backups/football-deploy/20261216-202358-286597-activate-personal`。私有上传目录：`/www/server/football-deploy/incoming/v4.84.0-38e54e0-20261216/`。
+本轮没有做生产包浏览器试玩，也没有听音频：三种看台反应只有峰值、RMS、过零率与包络的实测证据（过零率 482 / 556 / 5077 次每秒，尾首段能量比 0.79 / 0.47），加冕定格的节奏只有单元测试与样式表，没有浏览器截图。
+同机其他站未受影响：参赛版 `current` 仍指向 `v4.61.11-09a5984-20260925`（时间戳 2026-09-25 19:25:50），`/version.json` 仍读 4.61.11、`/healthz` 仍返回 `football-contest-ok`。没有修改 Nginx 配置、DNS、证书、续签任务、博客或 Vercel。
 2026-12-16 00:28（北京时间）已更新**个人版**，应用版本 **4.83.0**，公开品牌为《下一季见：足球编年史》，继续开启 ICP 页脚。
 本次从干净的 `main/9716020` 构建（`PERSONAL_SITE_URL=https://football.dyp02.vip`、`ENABLE_ICP_FILING=true`、`VITE_ENABLE_AUDIT=false`、`VERCEL_GIT_COMMIT_SHA` 为完整提交号 `97160203b4cdee49ad6fe208cfec018faba8455e`），只更新 `football.dyp02.vip`；参赛版 `cup.dyp02.vip` 未构建、未上传、未切换，`current` 软链时间戳仍是 2026-09-25 19:25。
 本轮直接提交在 `main` 上（`9716020`，父提交 `3cda9aa`），先推送到 `origin/main`（`3cda9aa..9716020`）再构建发布，发布来源就是 `main` 的 HEAD；没有特性分支，也没有合并提交。
