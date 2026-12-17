@@ -1,5 +1,20 @@
 # 腾讯云部署与维护
 
+2026-12-17 11:23（北京时间）已更新**个人版**，应用版本 **4.87.0**，公开品牌为《下一季见：足球编年史》，继续开启 ICP 页脚。
+本次从干净的 `main/ea283fc` 构建（`PERSONAL_SITE_URL=https://football.dyp02.vip`、`ENABLE_ICP_FILING=true`、`VITE_ENABLE_AUDIT=false`、`VERCEL_GIT_COMMIT_SHA` 为完整提交号 `ea283fc1358333fd820724123591c65574aa1588`），只更新 `football.dyp02.vip`；参赛版 `cup.dyp02.vip` 未构建、未上传、未切换，`/version.json` 仍读 4.61.11。
+本轮直接提交在 `main` 上（`ea283fc`，父提交 `6796136`），先推送到 `origin/main`（`6796136..ea283fc`）再构建发布，发布来源就是 `main` 的 HEAD；没有特性分支，也没有合并提交。
+这一版新增**云存档文件柜**：设置页「云存档」面板可以把当前存档整份上传到服务器、也可以把云端任意一份下载回来覆盖本机，支持多份存档并存。服务端是零依赖的 `server/cloud-saves.mjs`（列表 / 上传 / 下载 / 删除四个接口 + 令牌鉴权，存档原样存取、不解析不改写），前端是 `src/services/cloud-saves.ts` + `src/components/CloudSavePanel.tsx`，只在个人版显示。没有账号、没有自动同步、没有存档分支；令牌只存在浏览器 localStorage，不进构建产物。`SAVE_SCHEMA_VERSION` 保持 26，未新增或改名任何存档字段，不消耗模拟随机数。
+**门禁是在主仓 `main` 上重跑的**：`typecheck`（`tsc -b`）、`lint`（需加忽略项 `--ignore-pattern 'output/**' --ignore-pattern '.worktrees/**'`，0 问题）、`test`（215 文件 / 1,944 测试全过）、`changelog:check`（v4.87.0，6 条，`CHANGELOG_BASE=6796136`）、`docs:check`（v4.87.0，89,947 行 / 332 文件 / 215 测试文件）、`scripts:check`、`audio:check`（15 轨 / 4.08 MiB）、`BUILD_TARGET=personal editions:check`（`passed: true`，142 文件 / 339 模块）、`BUILD_TARGET=personal budgets:check`（在本次正式构建产物上重跑，`passed: true`，`violations: []`）。
+体积预算实测：entryJs 194,319 / 210,000（gzip 61,318 / 66,000）、initialJs 511,478 / 515,000（gzip 173,339 / 176,000）、CSS 202,822 / 204,000（gzip 31,127 / 31,744）、PWA 预缓存 **94 条 / 2,114,068 字节**（上限 94 条 / 2,150,000，条目数仍到上限）。云存档面板落在本来就不进预缓存的 Settings 分包里，所以首屏与预缓存条目数都没有变化。
+切换后 `current` 指向 `v4.87.0-ea283fc-20261217`，`previous` 保留 `v4.86.0-7e08ffb-20261217` 供回滚；`releases` 共 27 个。
+发布包 6,174,343 字节，SHA-256 `7c425f64f706c5d6165a7033ee1c4442f6f33f05b23594eb7a9a956cb218d842`，上传前后本地与服务器各复算一次一致；包内 142 个文件。
+线上核验：`/healthz` 返回 `football-personal-ok`，`/version.json` 读 4.87.0 且 buildId 为 `personal:personal-v1:personal:ea283fc1358333fd820724123591c65574aa1588`；`index.html` 引用的 29 个资产全部 200，逐个复算哈希与本地零不一致；Settings 分包哈希与本地一致且含面板标记；`sw.js` 200、缺失资产 404、`.vite/manifest.json` 404、HTTP→HTTPS 301 均正常。
+**服务器新增**：`/www/server/football-saves`（0700）、随机生成的令牌文件 `.token`（值未打印、未读）、`cloud-saves.mjs`（SHA-256 `f1911a9f11d87c8d8b1df83ec2100e0885415bcf39508e4b5060bf0c26717e9a`，与仓库一致）、systemd 单元 `football-cloud-saves.service`（`active` + `enabled`，只监听 `127.0.0.1:3210`）。nginx 在 `football-personal.conf` 的 443 `server` 块里加了 `location ^~ /api/` 反代到 `127.0.0.1:3210`（备份 `football-personal.conf.bak-20261217-112234`）；线上 `/api/healthz` 返回 `{"ok":true}`、未授权 `/api/saves` 返回 401。
+**事故记录**：第一次改 nginx 时用了 Python 3.6 的 `pathlib.write_text`，默认 ASCII 编码在写入含中文注释的内容时抛错，而 `write_text` 是先截断再写，导致 `football-personal.conf` 被清空；随后 `nginx -t` 仍然通过（空文件是合法配置）并 reload，`football.dyp02.vip` 约 1 分钟回落到默认 server。已用备份原样恢复、`nginx -t` 通过后 reload，站点恢复（`/healthz`、`/version.json`、首页均复核正常），再改用「写临时文件 + `os.replace` + 字节写入」重做这次修改。Nginx 未重启（master 启动时间仍是 2023-08-26 22:10:03）。
+**未做**：没有用真实令牌做生产端到端（令牌不读、不打印），只做了错误令牌的线上冒烟——生产包的面板能渲染、同源 `/api` 可达、401 被正确翻译成「令牌无效或已失效」；上传 / 下载 / 删除的完整闭环是在本地开发服务器 + 本地柜子上验证的（种子 20260730 建宇宙 A → 上传 → 重置并用种子 11111 建宇宙 B → 下载 → 本机 `world` 与上传那份逐字段哈希一致 → 删除后云端为空，控制台零错误）。
+**已知小缺陷（未修）**：连接时先写配置再校验令牌，所以填错的令牌会被留在浏览器 localStorage 里、面板切到「已连接」视图并显示错误，需要点「断开连接」才清除。
+同机其他站未受影响：参赛版 `current` 仍指向 `v4.61.11-09a5984-20260925`。没有修改 DNS、证书、续签任务、博客或 Vercel；磁盘可用 21 GB。
+
 2026-12-17 03:37（北京时间）已更新**个人版**，应用版本 **4.86.0**，公开品牌为《下一季见：足球编年史》，继续开启 ICP 页脚。
 本次从干净的 `main/7e08ffb` 构建（`PERSONAL_SITE_URL=https://football.dyp02.vip`、`ENABLE_ICP_FILING=true`、`VITE_ENABLE_AUDIT=false`、`VERCEL_GIT_COMMIT_SHA` 为完整提交号 `7e08ffb62aace94e61bb6214bc1e4eb38f5d3b9f`），只更新 `football.dyp02.vip`；参赛版 `cup.dyp02.vip` 未构建、未上传、未切换，`current` 软链时间戳仍是 2026-09-25 19:25。
 本轮直接提交在 `main` 上（`7e08ffb`，父提交 `dd1455a`），先推送到 `origin/main`（`dd1455a..7e08ffb`）再构建发布，发布来源就是 `main` 的 HEAD；没有特性分支，也没有合并提交。
