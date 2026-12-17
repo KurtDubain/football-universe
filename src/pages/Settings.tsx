@@ -24,6 +24,7 @@ import {
   unlockGameAudio,
 } from '../feedback/game-feedback';
 import { Icon } from '../components/Icon';
+import CloudSavePanel from '../components/CloudSavePanel';
 import { PageHeader, PageShell } from '../components/ui';
 import { SETTINGS_GUIDE_ITEMS } from './settings-guide';
 import {
@@ -581,6 +582,9 @@ function SettingsContent({ world }: { world: GameWorld }) {
         </div>
         {saveMessage && <p className="mt-2 text-xs text-slate-400">{saveMessage}</p>}
       </div>
+
+      {/* Cloud saves: manual upload/download only, personal edition only */}
+      {ALLOW_CUSTOM_CONTENT && <CloudSavePanel season={world.seasonState.seasonNumber} />}
 
       {/* Danger zone */}
       <div className="bg-[var(--surface-panel)] rounded-lg border border-red-900/30 p-4">

@@ -35,6 +35,17 @@ export default defineConfig(({ mode }) => {
   const deploymentId = target.edition + ':' + target.presetId + ':' + target.target + ':' + buildId;
   return {
   publicDir: target.edition === 'contest' ? false : 'public',
+  server: {
+    // 云存档柜（server/cloud-saves.mjs）在开发时走同源 /api，和线上 nginx 反代同一条路径：
+    // 线上用带斜杠的 proxy_pass 剥掉 /api，这里用 rewrite 做同一件事。
+    proxy: {
+      '/api': {
+        target: 'http://127.0.0.1:3210',
+        changeOrigin: false,
+        rewrite: (path) => path.replace(/^\/api/, ''),
+      },
+    },
+  },
   define: {
     __APP_BRAND__: JSON.stringify(BRAND),
     __ICP_FILING_ENABLED__: JSON.stringify(target.enableIcpFiling),
