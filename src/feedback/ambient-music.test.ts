@@ -56,7 +56,7 @@ describe('ambient tournament music', () => {
     expect(await lease.started).toBe(true);
     expect(AudioMock.instances).toHaveLength(1);
     expect(AudioMock.instances[0].loop).toBe(true);
-    expect(AudioMock.instances[0].volume).toBeCloseTo(0.34);
+    expect(AudioMock.instances[0].volume).toBeCloseTo(0.53);
     lease.stop();
     expect(AudioMock.instances[0].pause).toHaveBeenCalledTimes(1);
   });
@@ -146,7 +146,7 @@ describe('ambient tournament music', () => {
     const final = startAmbientMusic('world_cup_final', 'match-final');
     expect(await final.started).toBe(true);
     expect(AudioMock.instances[0].pause).toHaveBeenCalledTimes(1);
-    expect(AudioMock.instances[1].volume).toBeCloseTo(0.18);
+    expect(AudioMock.instances[1].volume).toBeCloseTo(0.26);
     page.stop();
     expect(AudioMock.instances[1].pause).not.toHaveBeenCalled();
     final.stop();

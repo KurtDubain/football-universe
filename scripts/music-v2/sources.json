@@ -1,0 +1,27 @@
+{
+  "cacheDir": "output/audio-sources",
+  "note": "采样不入库：按 URL 取回、校验 sha256 后解包到 cacheDir 下的 unpack/，管线从这里读。",
+  "sources": [
+    {
+      "name": "FSS SteelStringGuitar",
+      "archive": "FSS-SteelStringGuitar-SFZ-20200521.tar.xz",
+      "url": "https://freepats.zenvoid.org/Guitar/FSS-SteelStringGuitar/FSS-SteelStringGuitar-SFZ-20200521.tar.xz",
+      "bytes": 13130512,
+      "sha256": "720b55c5ad4dcfb9f788ab13a0bda834cbfd7b3214df2ca90648c58951e41777",
+      "unpackTo": "unpack/guitar",
+      "license": "GPL-3.0-or-later，加 FreePats 例外：把未改动的采样混入作品，不会使整作落入 GPL",
+      "origin": "FlameStudios 的 FS Seagull Steel String Acoustic Guitar，作者授权按 FreePats 的 GPL 例外分发（见包内 readme.txt）",
+      "usedFor": "钢弦吉他（59 个采样，44.1 kHz / 16 bit / 单声道，E2–C6）"
+    },
+    {
+      "name": "FreePats GM Percussion Set",
+      "archive": "FreePatsGM-Percussion-SFZ-20200822.tar.xz",
+      "url": "https://freepats.zenvoid.org/SoundSets/GM-PercussionSet/FreePatsGM-Percussion-SFZ-20200822.tar.xz",
+      "bytes": 20534324,
+      "sha256": "8d1fbf75467f55fef26fa752273f7fea5729fad5c80db7ad3f5c685358779641",
+      "unpackTo": "unpack/drums",
+      "license": "整包 GPL-3.0-or-later 加 FreePats 例外；逐乐器许可见包内 readme.txt——Colombo Acoustic Drumkit 的乐器（底鼓、边击、军鼓、踩镲、通鼓、镲片等）为 GPL-2.0-or-later 加同一例外，其余多为 CC0（部分来自 Versilian Community Sample Library）",
+      "usedFor": "架子鼓（204 个 region，GM 键位）"
+    }
+  ]
+}

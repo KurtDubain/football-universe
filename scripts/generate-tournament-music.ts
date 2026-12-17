@@ -745,17 +745,19 @@ function writeTrack(name: string, wave: Buffer, bitrate: number): void {
 /**
  * Rebuild only the named tracks with `--only=name-a,name-b`.
  *
- * The full run rewrites every committed asset, which is the right thing for a
- * generator change and the wrong thing when one new score is added: an
- * unchanged track whose encoder output differs by a byte would show up as a
- * diff nobody asked for.
+ * A full run rewrites every asset this generator still owns, which is the five
+ * competition identity themes. The league bed pool, the World Cup themes and
+ * the ceremony cues moved to `scripts/music-v2`, so this generator no longer
+ * writes them; naming one of those retired scores explicitly still rebuilds it,
+ * for anyone restoring an older asset on purpose.
  */
+const OWNED_TRACK_NAMES = new Set(COMPETITION_SCORES.map(score => score.name));
 const onlyArg = process.argv.find(argument => argument.startsWith('--only='));
 const onlyNames = onlyArg
   ? new Set(onlyArg.slice('--only='.length).split(',').filter(Boolean))
   : null;
 function shouldWrite(name: string): boolean {
-  return onlyNames === null || onlyNames.has(name);
+  return onlyNames === null ? OWNED_TRACK_NAMES.has(name) : onlyNames.has(name);
 }
 
 for (const score of SCORES) {

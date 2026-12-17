@@ -23,6 +23,7 @@
     "changelog:check": "tsx scripts/check-changelog.ts",
     "docs:check": "tsx scripts/check-current-docs.ts",
     "music:generate": "tsx scripts/generate-tournament-music.ts",
+    "music:generate:v2": "node scripts/music-v2/tools/render-all.mjs",
     "lint": "eslint .",
     "preview": "pnpm preview:personal",
     "preview:personal": "vite preview --mode personal",

@@ -1,0 +1,34 @@
+{
+  "bed-a": {
+    "asset": "league-season-bed-a.m4a",
+    "scenes": ["league_season"]
+  },
+  "bed-b": {
+    "asset": "league-season-bed-b.m4a",
+    "scenes": ["league_season"]
+  },
+  "night-bed": {
+    "asset": "league-season-night.m4a",
+    "scenes": ["league_season"]
+  },
+  "final-theme": {
+    "asset": "world-cup-theme-v2.m4a",
+    "scenes": ["world_cup"]
+  },
+  "cup-theme": {
+    "asset": "world-cup-final-v2.m4a",
+    "scenes": ["world_cup_final"]
+  },
+  "ceremony-champion": {
+    "asset": "world-cup-champion-v2.m4a",
+    "scenes": ["world_cup_champion"]
+  },
+  "ceremony-opening": {
+    "asset": "ceremony-opening-v1.m4a",
+    "scenes": ["season_opening", "world_cup_opening"]
+  },
+  "ceremony-closing": {
+    "asset": "ceremony-closing-v1.m4a",
+    "scenes": ["season_closing", "world_cup_closing"]
+  }
+}

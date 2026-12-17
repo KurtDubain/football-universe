@@ -238,9 +238,9 @@ async function verifyHostPage(
     overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
   }));
   assert(media.support !== '', `${viewportName}: browser reports no AAC support`);
-  assert(media.resources.some(name => name.includes('world-cup-theme-v1')), `${viewportName}: theme asset was not requested`);
-  assert(!media.resources.some(name => name.includes('world-cup-final-v1')), `${viewportName}: final music loaded before the final`);
-  assert(!media.resources.some(name => name.includes('world-cup-champion-v1')), `${viewportName}: champion music loaded before victory`);
+  assert(media.resources.some(name => name.includes('world-cup-theme-v2')), `${viewportName}: theme asset was not requested`);
+  assert(!media.resources.some(name => name.includes('world-cup-final-v2')), `${viewportName}: final music loaded before the final`);
+  assert(!media.resources.some(name => name.includes('world-cup-champion-v2')), `${viewportName}: champion music loaded before victory`);
   assert(media.overflow <= 1, `${viewportName}: page overflows by ${media.overflow}px`);
 
   const screenshot = `/tmp/football-world-cup-${viewportName}.png`;

@@ -3,29 +3,29 @@ import { fileURLToPath } from 'node:url';
 
 const audioDir = new URL('../src/assets/audio/', import.meta.url);
 const expectedTracks = [
+  'ceremony-closing-v1.m4a',
+  'ceremony-opening-v1.m4a',
   'eastern-cup-theme-v1.m4a',
   'league-cup-theme-v1.m4a',
-  'league-season-v1.m4a',
-  'league-season-v2.m4a',
-  'league-season-v3.m4a',
+  'league-season-bed-a.m4a',
+  'league-season-bed-b.m4a',
+  'league-season-night.m4a',
   'mainland-cup-theme-v1.m4a',
-  'season-closing-v1.m4a',
-  'season-opening-v1.m4a',
   'southern-cup-theme-v1.m4a',
   'super-cup-theme-v1.m4a',
-  'world-cup-champion-v1.m4a',
-  'world-cup-closing-v1.m4a',
-  'world-cup-final-v1.m4a',
-  'world-cup-opening-v1.m4a',
-  'world-cup-theme-v1.m4a',
+  'world-cup-champion-v2.m4a',
+  'world-cup-final-v2.m4a',
+  'world-cup-theme-v2.m4a',
 ] as const;
 
-const MAX_TRACK_BYTES = 560_000;
+const MAX_TRACK_BYTES = 1_200_000;
 // 2.8 MB → 3.2 MB for v4.69.0 → 4.5 MB for the ceremony cues and the league bed
-// pool. None of it is precached — the service worker only globs js, css, html,
-// svg, png, webp, ico and woff2 — so the cost is paid once, on demand, by a
-// viewer who has music switched on, and only for the tracks they actually hear.
-const MAX_TOTAL_BYTES = 4_500_000;
+// pool → 8 MB for the sampled rebuild, whose beds and themes run 60–90 seconds
+// instead of 30–42. None of it is precached — the service worker only globs js,
+// css, html, svg, png, webp, ico and woff2 — so the cost is paid once, on
+// demand, by a viewer who has music switched on, and only for the tracks they
+// actually hear.
+const MAX_TOTAL_BYTES = 8_000_000;
 
 function durationSeconds(buffer: Buffer): number {
   const marker = buffer.indexOf(Buffer.from('mvhd'));
@@ -57,7 +57,7 @@ const report = expectedTracks.map(name => {
   if (brand !== 'ftyp') throw new Error(`${name} is not an MPEG-4 audio asset`);
   if (bytes > MAX_TRACK_BYTES) throw new Error(`${name} exceeds ${MAX_TRACK_BYTES} bytes (${bytes})`);
   const seconds = durationSeconds(buffer);
-  if (seconds < 10 || seconds > 45) throw new Error(`${name} duration is outside 10-45s (${seconds.toFixed(2)}s)`);
+  if (seconds < 10 || seconds > 90) throw new Error(`${name} duration is outside 10-90s (${seconds.toFixed(2)}s)`);
   totalBytes += bytes;
   return `${name}: ${(bytes / 1024).toFixed(0)} KiB / ${seconds.toFixed(1)}s`;
 });

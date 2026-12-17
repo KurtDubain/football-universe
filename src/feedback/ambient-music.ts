@@ -1,18 +1,16 @@
+import ceremonyClosingUrl from '../assets/audio/ceremony-closing-v1.m4a';
+import ceremonyOpeningUrl from '../assets/audio/ceremony-opening-v1.m4a';
 import easternCupThemeUrl from '../assets/audio/eastern-cup-theme-v1.m4a';
 import leagueCupThemeUrl from '../assets/audio/league-cup-theme-v1.m4a';
-import leagueSeasonBedUrl from '../assets/audio/league-season-v1.m4a';
-import leagueSeasonBedBUrl from '../assets/audio/league-season-v2.m4a';
-import leagueSeasonBedCUrl from '../assets/audio/league-season-v3.m4a';
+import leagueSeasonBedAUrl from '../assets/audio/league-season-bed-a.m4a';
+import leagueSeasonBedBUrl from '../assets/audio/league-season-bed-b.m4a';
+import leagueSeasonNightUrl from '../assets/audio/league-season-night.m4a';
 import mainlandCupThemeUrl from '../assets/audio/mainland-cup-theme-v1.m4a';
-import seasonClosingUrl from '../assets/audio/season-closing-v1.m4a';
-import seasonOpeningUrl from '../assets/audio/season-opening-v1.m4a';
 import southernCupThemeUrl from '../assets/audio/southern-cup-theme-v1.m4a';
 import superCupThemeUrl from '../assets/audio/super-cup-theme-v1.m4a';
-import worldCupThemeUrl from '../assets/audio/world-cup-theme-v1.m4a';
-import worldCupFinalUrl from '../assets/audio/world-cup-final-v1.m4a';
-import worldCupChampionUrl from '../assets/audio/world-cup-champion-v1.m4a';
-import worldCupOpeningUrl from '../assets/audio/world-cup-opening-v1.m4a';
-import worldCupClosingUrl from '../assets/audio/world-cup-closing-v1.m4a';
+import worldCupChampionUrl from '../assets/audio/world-cup-champion-v2.m4a';
+import worldCupFinalUrl from '../assets/audio/world-cup-final-v2.m4a';
+import worldCupThemeUrl from '../assets/audio/world-cup-theme-v2.m4a';
 import type { CompetitionType } from '../types/match';
 import { getFeedbackPreferences } from './preferences';
 
@@ -85,20 +83,22 @@ export interface AmbientMusicDuckOptions {
   releaseMs?: number;
 }
 
-// Browser-decoded PCM is normalized to roughly -23.5 dBFS RMS per looping
-// track. The champion cue stays two decibels forward without returning to the
-// previous near-full-scale music mix, and the ceremony cues sit one and a half
-// decibels forward of the cup themes because a page of the annual is the
-// foreground rather than the background.
+// Every gain here is calibrated against measured loudness rather than against
+// a file's own level: a scene keeps the effective loudness it had before the
+// sampled rebuild (track LUFS plus 20·log10(gain)), so the bed stays the
+// quietest thing on screen, the champion cue stays the loudest, and the
+// ceremony cues stay ahead of the cup themes because a page of the annual is
+// the foreground rather than the background. `scripts/music-v2/README.md`
+// keeps the measurements behind them.
 export const AMBIENT_MUSIC_TRACKS: Readonly<Record<AmbientMusicScene, AmbientMusicTrack>> = {
-  // The bed sits under everything else, so it is mixed a third quieter than the
-  // quietest fanfare. A track that plays for an hour has to be easy to forget,
-  // which is also why it is a pool: one score repeating for an hour is the
-  // thing a listener notices, three of them arriving at random is not.
+  // The bed sits under everything else, so it stays the lowest level on the
+  // page. A track that plays for an hour has to be easy to forget, which is
+  // also why it is a pool: one score repeating for an hour is the thing a
+  // listener notices, three of them arriving at random is not.
   league_season: {
-    sources: [leagueSeasonBedUrl, leagueSeasonBedBUrl, leagueSeasonBedCUrl],
+    sources: [leagueSeasonBedAUrl, leagueSeasonBedBUrl, leagueSeasonNightUrl],
     loop: false,
-    gain: 0.22,
+    gain: 0.47,
     rotate: true,
   },
   league_cup: { sources: [leagueCupThemeUrl], loop: true, gain: 0.35, rotate: false },
@@ -106,17 +106,19 @@ export const AMBIENT_MUSIC_TRACKS: Readonly<Record<AmbientMusicScene, AmbientMus
   mainland_cup: { sources: [mainlandCupThemeUrl], loop: true, gain: 0.33, rotate: false },
   southern_cup: { sources: [southernCupThemeUrl], loop: true, gain: 0.39, rotate: false },
   eastern_cup: { sources: [easternCupThemeUrl], loop: true, gain: 0.35, rotate: false },
-  world_cup: { sources: [worldCupThemeUrl], loop: true, gain: 0.34, rotate: false },
+  world_cup: { sources: [worldCupThemeUrl], loop: true, gain: 0.53, rotate: false },
   // The knockout stage is a page theme as much as the group stage is, so it
   // loops until the edition is over. Only the champion cue is one statement.
-  world_cup_final: { sources: [worldCupFinalUrl], loop: true, gain: 0.36, rotate: false },
-  world_cup_champion: { sources: [worldCupChampionUrl], loop: false, gain: 0.41, rotate: false },
+  world_cup_final: { sources: [worldCupFinalUrl], loop: true, gain: 0.52, rotate: false },
+  world_cup_champion: { sources: [worldCupChampionUrl], loop: false, gain: 0.71, rotate: false },
   // A ceremony cue is one statement under a page that waits to be turned, so
   // none of them loops and none of them rotates: when it lands, it is over.
-  season_opening: { sources: [seasonOpeningUrl], loop: false, gain: 0.32, rotate: false },
-  season_closing: { sources: [seasonClosingUrl], loop: false, gain: 0.31, rotate: false },
-  world_cup_opening: { sources: [worldCupOpeningUrl], loop: false, gain: 0.32, rotate: false },
-  world_cup_closing: { sources: [worldCupClosingUrl], loop: false, gain: 0.31, rotate: false },
+  // The season and the World Cup share one opening cue and one closing cue,
+  // so each scene still carries its own gain against the same recording.
+  season_opening: { sources: [ceremonyOpeningUrl], loop: false, gain: 0.61, rotate: false },
+  season_closing: { sources: [ceremonyClosingUrl], loop: false, gain: 0.63, rotate: false },
+  world_cup_opening: { sources: [ceremonyOpeningUrl], loop: false, gain: 0.64, rotate: false },
+  world_cup_closing: { sources: [ceremonyClosingUrl], loop: false, gain: 0.64, rotate: false },
 };
 
 export interface WorldCupStageState {
