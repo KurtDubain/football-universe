@@ -6,7 +6,6 @@ import { useGameStore } from '../store/game-store';
 import { exportCurrentSave, importCurrentSave } from '../store/save-backup';
 import { SAVE_STORAGE_KEY } from '../store/save-schema';
 import { getTeamName } from '../utils/format';
-import { defaultTeams } from '../config/teams';
 import { APP_VERSION } from '../version';
 import { setLanguage } from '../i18n';
 import { BALANCE } from '../config/balance';
@@ -351,7 +350,7 @@ function SettingsContent({ world }: { world: GameWorld }) {
           className="w-full px-3 py-2 bg-slate-700 border border-slate-600 rounded-lg text-sm text-slate-200 focus:border-[var(--focus-ring)] cursor-pointer"
         >
           <option value="">+ 添加 / 切换关注球队</option>
-          {defaultTeams.map((t) => (
+          {Object.values(world.teamBases).map((t) => (
             <option key={t.id} value={t.id}>
               {favoriteTeamIds.includes(t.id) ? '✓ ' : ''}
               {t.name}
@@ -538,13 +537,13 @@ function SettingsContent({ world }: { world: GameWorld }) {
             <span className="block text-[10px] text-slate-500 mt-0.5">下载当前存档为 JSON 文件</span>
           </button>
 
-          {ALLOW_CUSTOM_CONTENT ? <label className="block w-full px-4 py-2 bg-slate-700 hover:bg-slate-600 text-slate-200 text-sm rounded-lg transition-colors cursor-pointer text-left">
+          {ALLOW_CUSTOM_CONTENT ? <label className="block w-full px-4 py-2 bg-slate-700 hover:bg-slate-600 text-slate-200 text-sm rounded-lg transition-colors cursor-pointer text-left focus-within:outline-2 focus-within:outline-[var(--focus-ring)]">
             导入存档
             <span className="block text-[10px] text-slate-500 mt-0.5">从 JSON 文件恢复存档</span>
             <input
               type="file"
               accept=".json"
-              className="hidden"
+              className="sr-only"
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 if (!file) return;
@@ -580,7 +579,7 @@ function SettingsContent({ world }: { world: GameWorld }) {
             <span className="block text-[10px] text-slate-500 mt-0.5">删除已完成比赛的事件回放和出场阵容快照，保留赛果与统计</span>
           </button>
         </div>
-        {saveMessage && <p className="mt-2 text-xs text-slate-400">{saveMessage}</p>}
+        {saveMessage && <p role="status" aria-live="polite" className="mt-2 text-xs text-slate-400">{saveMessage}</p>}
       </div>
 
       {/* Cloud saves: manual upload/download only, personal edition only */}

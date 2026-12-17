@@ -7,6 +7,7 @@ import {
   playbackMotionRate,
   playbackTickDelay,
   readPlaybackModePreference,
+  routineBeatHoldMs,
   writePlaybackModePreference,
 } from './playback-mode';
 
@@ -160,5 +161,24 @@ describe('routine beat pacing', () => {
       expect(reduced).toBeLessThan(normal);
       expect(reduced).toBeGreaterThan(0);
     }
+  });
+
+  it('tells the canvas the same beat length the clock ticks from', () => {
+    // The whistle holds the pitch for the beat it belongs to, so the two
+    // numbers have to come from one place: a hold read from anywhere else
+    // freezes play after the minute moved on, or restarts the ball while the
+    // whistle is still being blown.
+    for (const mode of ['live', 'immersive'] as const) {
+      for (const reducedMotion of [false, true]) {
+        for (const kind of ['foul', 'corner', 'save', 'shot_off_target'] as const) {
+          expect(routineBeatHoldMs(kind, mode, reducedMotion))
+            .toBe(playbackTickDelay(mode, 31, null, reducedMotion, undefined, routineBeats[kind]));
+        }
+      }
+    }
+    // Highlights never builds a routine timeline, so the live length stands in
+    // for a beat that cannot exist there.
+    expect(routineBeatHoldMs('foul', 'highlights', false))
+      .toBe(playbackTickDelay('live', 31, null, false, undefined, routineBeats.foul));
   });
 });

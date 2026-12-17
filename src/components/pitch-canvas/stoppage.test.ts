@@ -5,6 +5,7 @@ import {
   stoppageForBeat,
   stoppageGatherProgress,
   stoppageGatherTarget,
+  stoppageHoldFrames,
 } from './stoppage';
 
 function beat(kind: RoutineBeat["kind"], id = 'routine:31:foul:home'): RoutineBeat {
@@ -35,6 +36,27 @@ describe('stoppage staging', () => {
     const first = stoppageForBeat(beat('foul', 'routine:12:foul:home'))!;
     const second = stoppageForBeat(beat('foul', 'routine:64:foul:away'))!;
     expect(first.spot).not.toEqual(second.spot);
+  });
+
+  it('holds for as long as the beat that asked for it, and no longer', () => {
+    const plan = stoppageForBeat(beat('foul'), 60)!;
+    expect(plan.holdFrames).toBe(60);
+    // Where the whistle went and who comes over do not depend on how long it
+    // lasts, so changing the hold cannot move anything on the pitch.
+    const fallback = stoppageForBeat(beat('foul'))!;
+    expect(plan.spot).toEqual(fallback.spot);
+    expect(plan.gatherRadius).toBe(fallback.gatherRadius);
+  });
+
+  it('turns a beat length in milliseconds into frames at the 60 fps tempo', () => {
+    expect(stoppageHoldFrames(1000)).toBe(60);
+    expect(stoppageHoldFrames(1480)).toBe(89);
+    // Shorter than a quarter of a second is a stutter, not a stoppage.
+    expect(stoppageHoldFrames(10)).toBe(24);
+    // Nothing nonsensical is trusted: the fallback stands.
+    expect(stoppageHoldFrames(0)).toBe(STOPPAGE_HOLD_FRAMES);
+    expect(stoppageHoldFrames(-500)).toBe(STOPPAGE_HOLD_FRAMES);
+    expect(stoppageHoldFrames(Number.NaN)).toBe(STOPPAGE_HOLD_FRAMES);
   });
 
   it('gathers in, holds, and releases before the free kick', () => {

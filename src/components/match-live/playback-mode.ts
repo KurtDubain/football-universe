@@ -152,6 +152,25 @@ function routineBeatHold(kind: RoutineBeatKind, scale: number, reducedMotion: bo
   return reducedMotion ? Math.round(base * 0.42) : Math.round(base);
 }
 
+/**
+ * How long one routine beat owns its minute, in milliseconds.
+ *
+ * The canvas needs the same number the tick timer uses. A whistle that held
+ * the pitch for a fixed 1.7 s outlived a 1.48 s live beat by a quarter of a
+ * second, ended 0.4 s before a 2.15 s immersive one, and outlasted a
+ * reduced-motion beat almost three times over — so play stayed frozen after
+ * the minute had already moved on, or the ball restarted while the whistle
+ * was still being blown. Highlights never builds a routine timeline, so the
+ * live length is the one to use there.
+ */
+export function routineBeatHoldMs(
+  kind: RoutineBeatKind,
+  mode: PlaybackMode,
+  reducedMotion: boolean,
+): number {
+  return routineBeatHold(kind, mode === 'immersive' ? IMMERSIVE_BEAT_SCALE : 1, reducedMotion);
+}
+
 export function playbackTickDelay(
   mode: PlaybackMode,
   minute: number,

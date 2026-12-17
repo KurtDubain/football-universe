@@ -193,7 +193,10 @@ export function SegmentedControl<T extends string>({
     if (!element || !scrollable) return;
 
     const selected = element.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
-    selected?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+    // 全局 CSS 的 scroll-behavior: auto !important 管不到 JS 显式传入的 smooth。
+    const reduceMotion = typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    selected?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'nearest', inline: 'nearest' });
     const frame = window.requestAnimationFrame(updateScrollEdges);
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateScrollEdges);
     observer?.observe(element);

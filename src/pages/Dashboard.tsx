@@ -439,7 +439,7 @@ function DashboardContent({ world }: { world: GameWorld }) {
                 </div>
                 {/* Row 2 — cash / coach / next fixture. Always visible (no horizontal scroll). */}
                 <div className={`${isPrimary ? 'flex' : 'hidden sm:flex'} items-center gap-2 sm:gap-3 mt-1.5 text-[11px] sm:text-xs flex-wrap pl-8`}>
-                  <span className={`inline-flex items-center gap-0.5 ${cashTone}`} title="球队现金 (Phase H 经济)">
+                  <span className={`inline-flex items-center gap-0.5 ${cashTone}`} title="球队现金">
                     <Icon name="money" size={12} /> {formatMoneyChip(cash)}
                   </span>
                   <span className="text-slate-500">·</span>
@@ -1792,6 +1792,7 @@ function PredictionPanel({ l1Teams, teamBases, seasonNumber }: { l1Teams: string
   const setPrediction = useGameStore(s => s.setPrediction);
   const [champion, setChampion] = useState('');
   const [relegated, setRelegated] = useState('');
+  const sameTeam = Boolean(champion) && champion === relegated;
 
   return (
     <div className="bg-gradient-to-r from-amber-900/20 to-slate-800 rounded-lg border border-amber-700/30 p-3">
@@ -1809,16 +1810,19 @@ function PredictionPanel({ l1Teams, teamBases, seasonNumber }: { l1Teams: string
           {l1Teams.map(id => <option key={id} value={id}>{teamBases[id]?.name ?? id}</option>)}
         </select>
         <button onClick={() => {
-          if (champion && relegated) {
+          if (champion && relegated && champion !== relegated) {
             setPrediction(champion, relegated);
             playUiFeedback('confirm');
           }
         }}
-          disabled={!champion || !relegated}
+          disabled={!champion || !relegated || sameTeam}
           className="press-scale px-3 py-1.5 bg-amber-600 hover:bg-amber-500 disabled:bg-slate-700 disabled:text-slate-500 text-white text-xs rounded cursor-pointer transition-colors">
           确认预测
         </button>
       </div>
+      {sameTeam && (
+        <p className="mt-2 text-[11px] text-red-300" role="status">冠军和降级队不能是同一支球队</p>
+      )}
     </div>
   );
 }

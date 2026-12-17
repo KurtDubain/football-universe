@@ -210,7 +210,7 @@ function HistoryContent({ world, favoriteTeamIds }: { world: GameWorld; favorite
         <div className="bg-[var(--surface-panel)] rounded-lg border border-slate-700 p-4">
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider">财富榜</h3>
-            <span className="text-[10px] text-slate-600">当前现金 · Phase H</span>
+            <span className="text-[10px] text-slate-600">当前现金</span>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-1.5">
             {/* Richest 5 */}

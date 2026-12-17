@@ -1,6 +1,12 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { Icon } from './Icon';
-import { celebrationDuration, type CelebrationType } from './celebration-types';
+import {
+  CONFETTI_MAX_DELAY_MS,
+  CONFETTI_MAX_DURATION_MS,
+  CONFETTI_MIN_DURATION_MS,
+  celebrationDuration,
+  type CelebrationType,
+} from './celebration-types';
 
 interface CelebrationProps {
   active: boolean;
@@ -19,15 +25,33 @@ export default function Celebration({
   duration = celebrationDuration(type),
   seed = 1,
 }: CelebrationProps) {
-  const [visible, setVisible] = useState(active);
+  // `active` turning off has to unmount at once, so that gate is derived from
+  // the prop rather than stored. The running layer below owns the only timer,
+  // and mounting it is what starts a fresh celebration — which is why nothing
+  // has to reset state from inside an effect.
+  if (!active) return null;
+  return <RunningCelebration type={type} duration={duration} seed={seed} />;
+}
+
+function RunningCelebration({
+  type,
+  duration,
+  seed,
+}: {
+  type: CelebrationType;
+  duration: number;
+  seed: number;
+}) {
+  const [expired, setExpired] = useState(false);
 
   useEffect(() => {
-    if (!active) return;
-    const timer = setTimeout(() => setVisible(false), duration);
+    // 自定义 duration 可以更长，但不能短于粒子真正落完的时间。
+    const lifetime = Math.max(duration, celebrationDuration(type));
+    const timer = setTimeout(() => setExpired(true), lifetime);
     return () => clearTimeout(timer);
-  }, [active, duration]);
+  }, [duration, type]);
 
-  if (!visible) return null;
+  if (expired) return null;
 
   if (type === 'streamers') return <StreamersCelebration seed={seed} />;
   if (type === 'fireworks') return <FireworksCelebration seed={seed} withConfetti />;
@@ -45,8 +69,8 @@ function ConfettiCelebration({ count, seed }: { count: number; seed: number }) {
     return Array.from({ length: count }, (_, i) => ({
       id: i,
       left: random() * 100,
-      delay: random() * 2,
-      duration: 2 + random() * 3,
+      delay: random() * (CONFETTI_MAX_DELAY_MS / 1000),
+      duration: (CONFETTI_MIN_DURATION_MS + random() * (CONFETTI_MAX_DURATION_MS - CONFETTI_MIN_DURATION_MS)) / 1000,
       color: CONFETTI_COLORS[Math.floor(random() * CONFETTI_COLORS.length)],
       width: 3 + random() * 4,
       height: 8 + random() * 10,

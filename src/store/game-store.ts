@@ -734,6 +734,8 @@ export const useGameStore = create<GameStore>()(
       },
 
       toggleFavoriteTeam: (teamId: string) => {
+        const world = get().world;
+        if (world && !world.teamBases[teamId]) return;
         const cur = get().favoriteTeamIds;
         let next: string[];
         if (cur.includes(teamId)) {
@@ -769,7 +771,7 @@ export const useGameStore = create<GameStore>()(
 
       setPrediction: (champion: string, relegated: string) => {
         const { world } = get();
-        if (!world || world.prediction) return;
+        if (!world || world.prediction || champion === relegated) return;
         set({ world: { ...world, prediction: { champion, relegated } } });
       },
 

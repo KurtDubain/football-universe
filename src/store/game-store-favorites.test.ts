@@ -82,6 +82,28 @@ describe('observer focus ordering', () => {
     expect(useGameStore.getState().observationThemePreference).toBe('dark_horse_challenge');
   });
 
+  it('ignores favorite toggles for teams outside the current world', async () => {
+    await useGameStore.getState().newGame(20260709);
+    const ids = Object.keys(useGameStore.getState().world!.teamBases).slice(0, 3);
+    useGameStore.getState().setFavoriteTeams(ids);
+
+    useGameStore.getState().toggleFavoriteTeam('missing-team');
+
+    expect(useGameStore.getState().favoriteTeamIds).toEqual(ids);
+    expect(useGameStore.getState().favoriteTeamId).toBe(ids[0]);
+  });
+
+  it('rejects a prediction where champion and relegated are the same team', async () => {
+    await useGameStore.getState().newGame(20260709);
+    const [first, second] = Object.keys(useGameStore.getState().world!.teamBases);
+
+    useGameStore.getState().setPrediction(first, first);
+    expect(useGameStore.getState().world?.prediction).toBeUndefined();
+
+    useGameStore.getState().setPrediction(first, second);
+    expect(useGameStore.getState().world?.prediction).toEqual({ champion: first, relegated: second });
+  });
+
   it('keeps exactly one spoiler-free watch target per advance', () => {
     useGameStore.setState({ starredFixtureIds: [] });
     useGameStore.getState().toggleStarFixture('fixture-a');

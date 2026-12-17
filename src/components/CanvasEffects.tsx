@@ -132,11 +132,15 @@ export function EnergyWave({ color, active = true }: { color?: string; active?: 
 
   useEffect(() => {
     if (!active) return;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+
+    const motionQuery = typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)')
+      : null;
+    let reducedMotion = motionQuery?.matches ?? false;
 
     const w = canvas.width = canvas.parentElement?.clientWidth ?? 300;
     const h = canvas.height = canvas.parentElement?.clientHeight ?? 80;
@@ -144,15 +148,26 @@ export function EnergyWave({ color, active = true }: { color?: string; active?: 
     const stroke = color ?? readToken('--info', '#5d87a8');
 
     const rings: { r: number; alpha: number; speed: number }[] = [];
-    let animId: number;
+    let animId: number | null = null;
+    let disposed = false;
+    let started = false;
+    let frame = 0;
 
     function spawnRing() {
       rings.push({ r: 5, alpha: 0.4, speed: 1.5 + Math.random() * 2 });
     }
 
-    let frame = 0;
+    function stop() {
+      if (animId !== null) {
+        cancelAnimationFrame(animId);
+        animId = null;
+      }
+    }
+
     function draw() {
-      if (document.hidden) return;
+      animId = null;
+      // 隐藏或减少动效时只暂停，不续订 rAF；恢复由监听器重新启动。
+      if (disposed || reducedMotion || document.hidden) return;
       ctx!.clearRect(0, 0, w, h);
       frame++;
       if (frame % 30 === 0) spawnRing();
@@ -174,9 +189,36 @@ export function EnergyWave({ color, active = true }: { color?: string; active?: 
       animId = requestAnimationFrame(draw);
     }
 
-    spawnRing();
-    draw();
-    return () => cancelAnimationFrame(animId);
+    function start() {
+      if (disposed || reducedMotion || document.hidden || animId !== null) return;
+      if (!started) {
+        spawnRing();
+        started = true;
+      }
+      draw();
+    }
+
+    function handleVisibilityChange() {
+      if (document.hidden) stop();
+      else start();
+    }
+
+    function handleMotionChange() {
+      reducedMotion = motionQuery?.matches ?? false;
+      if (reducedMotion) stop();
+      else start();
+    }
+
+    start();
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    motionQuery?.addEventListener?.('change', handleMotionChange);
+
+    return () => {
+      disposed = true;
+      stop();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      motionQuery?.removeEventListener?.('change', handleMotionChange);
+    };
   }, [active, color]);
 
   if (!active) return null;

@@ -49,6 +49,8 @@ describe('AchievementToast', () => {
     expect(container.textContent).toContain('本季解锁 2 项');
     expect(container.textContent).toContain('首次夺冠、双冠王');
     act(() => vi.advanceTimersByTime(3_200));
+    expect(onDismiss).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(100));
     expect(onDismiss).toHaveBeenCalledOnce();
   });
 });

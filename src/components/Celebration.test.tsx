@@ -43,4 +43,30 @@ describe('Celebration', () => {
     expect(document.body.querySelector('[data-testid="streamers-celebration"]')).toBeNull();
     act(() => root.unmount());
   });
+
+  it('keeps confetti mounted until the last particle has landed', () => {
+    const root = createRoot(host);
+    act(() => root.render(<Celebration active type="confetti" seed={7} />));
+    // 旧时长 3200ms 会把仍在半空的彩带整层卸载；delay 最长 2s、duration 最长 5s。
+    act(() => vi.advanceTimersByTime(3_200));
+    expect(document.body.querySelector('.animate-confetti')).not.toBeNull();
+    act(() => vi.advanceTimersByTime(celebrationDuration('confetti') - 3_200));
+    expect(document.body.querySelector('.animate-confetti')).toBeNull();
+    act(() => root.unmount());
+  });
+
+  it('budgets enough lifetime for every confetti-bearing layer', () => {
+    expect(celebrationDuration('confetti')).toBeGreaterThanOrEqual(7_000);
+    expect(celebrationDuration('fireworks')).toBeGreaterThanOrEqual(7_000);
+    expect(celebrationDuration('trophy')).toBeGreaterThanOrEqual(7_000);
+  });
+
+  it('removes the fixed layer once active turns off', () => {
+    const root = createRoot(host);
+    act(() => root.render(<Celebration active type="streamers" seed={1} />));
+    expect(document.body.querySelector('[data-testid="streamers-celebration"]')).not.toBeNull();
+    act(() => root.render(<Celebration active={false} type="streamers" seed={1} />));
+    expect(document.body.querySelector('[data-testid="streamers-celebration"]')).toBeNull();
+    act(() => root.unmount());
+  });
 });

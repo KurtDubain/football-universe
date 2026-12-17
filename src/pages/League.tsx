@@ -486,6 +486,9 @@ export default function League() {
                 }`}
               >
                 <button
+                  type="button"
+                  aria-expanded={isExpanded}
+                  aria-controls={`league-round-${round.windowId}`}
                   onClick={() =>
                     setExpandedRound(isExpanded ? null : round.windowId)
                   }
@@ -533,7 +536,7 @@ export default function League() {
                 </button>
 
                 {isExpanded && (
-                  <div className="border-t border-slate-700 p-3 space-y-2">
+                  <div id={`league-round-${round.windowId}`} className="border-t border-slate-700 p-3 space-y-2">
                     {round.completed
                       ? /* ──── Completed: show results ──── */
                         round.results.map((r) => {
@@ -545,10 +548,11 @@ export default function League() {
                           const line = formatScoreline(r);
 
                           return (
-                            <div
+                            <button
+                              type="button"
                               key={r.fixtureId}
                               onClick={() => handleResultClick(r)}
-                              className="flex items-center text-sm py-2 px-3 rounded-lg hover:bg-slate-700/40 cursor-pointer transition-colors"
+                              className="w-full flex items-center text-left text-sm py-2 px-3 rounded-lg hover:bg-slate-700/40 cursor-pointer transition-colors"
                             >
                               <div className="flex items-center gap-1.5 flex-1 justify-end min-w-0">
                                 <span
@@ -604,7 +608,7 @@ export default function League() {
                                   }}
                                 />
                               </div>
-                            </div>
+                            </button>
                           );
                         })
                       : /* ──── Upcoming: show fixtures with predictions ──── */
@@ -648,10 +652,11 @@ export default function League() {
                           );
 
                           return (
-                            <div
+                            <button
+                              type="button"
                               key={fixture.id}
                               onClick={() => handleFixtureClick(fixture)}
-                              className="bg-slate-700/20 rounded-lg p-3 space-y-2 hover:bg-slate-700/40 cursor-pointer transition-colors"
+                              className="w-full text-left bg-slate-700/20 rounded-lg p-3 space-y-2 hover:bg-slate-700/40 cursor-pointer transition-colors"
                             >
                               <div className="flex items-center">
                                 <div className="flex items-center gap-1.5 flex-1 justify-end min-w-0">
@@ -730,7 +735,7 @@ export default function League() {
                                   </span>
                                 </div>
                               </div>
-                            </div>
+                            </button>
                           );
                         })}
                   </div>

@@ -40,6 +40,7 @@ import {
   stoppageForBeat,
   stoppageGatherProgress,
   stoppageGatherTarget,
+  stoppageHoldFrames,
   type StoppagePlan,
 } from './pitch-canvas/stoppage';
 import type { RoutineBeat } from './match-live/routine-timeline';
@@ -117,7 +118,7 @@ import {
 } from './pitch-canvas/cue-timing';
 import { PENALTY_SOURCE_X, SET_PIECE_SETUP_FRAMES, setPiecePlayerTarget, stageSetPieceActor } from './pitch-canvas/set-pieces';
 import { mountPitchRuntime } from './pitch-canvas/runtime';
-import { playbackMotionRate, type PlaybackMode } from './match-live/playback-mode';
+import { playbackMotionRate, routineBeatHoldMs, type PlaybackMode } from './match-live/playback-mode';
 import { isWaitingForEvent, shouldHoldClock } from './pitch-canvas/playback-gates';
 import {
   decayBallLiftCarry,
@@ -974,7 +975,21 @@ function PitchCanvas(props: Props) {
       renderEnvironment.reducedMotion = reducedMotion;
       renderBudget = selectRenderBudget(renderEnvironment);
       degradeCycles = 0;
-      particlesRef.current = particlesRef.current.slice(-renderBudget.particleCap);
+      if (reducedMotion) {
+        // What is already in flight is stopped rather than left to run out. A
+        // shake that began before the preference changed would otherwise keep
+        // shaking for its remaining frames, which is precisely what the viewer
+        // has just asked to stop — and the flash is eight frames that cannot
+        // be taken back once they are on screen.
+        goalShakeRef.current = null;
+        cameraShakeRef.current = 0;
+        flashWhiteRef.current = 0;
+        particlesRef.current = [];
+        ballHistory.current.length = 0;
+        trailGainRef.current = 0;
+      } else {
+        particlesRef.current = particlesRef.current.slice(-renderBudget.particleCap);
+      }
       resizeCanvas();
     };
     motionQuery.addEventListener?.('change', handleMotionPreferenceChange);
@@ -1289,7 +1304,11 @@ function PitchCanvas(props: Props) {
         const allowGoalImpulse = !reducedMotion;
         cameraShakeRef.current = allowGoalImpulse ? CAMERA_SHAKE_MAX_FRAMES : 0;
         cameraShakeMax.current = allowGoalImpulse ? CAMERA_SHAKE_MAX_FRAMES : 1;
-        flashWhiteRef.current = FLASH_MAX_FRAMES;
+        // The one effect on this frame that is light rather than motion: a
+        // full-frame white wash over eight frames. Everything else here can be
+        // shortened after the fact; this cannot, so it does not start at all
+        // for a viewer who asked for less motion.
+        flashWhiteRef.current = allowGoalImpulse ? FLASH_MAX_FRAMES : 0;
         // Read from the event rather than from the attack direction. The two
         // agree for a goal today, and the celebration should keep following
         // the scorer if that ever stops being true.
@@ -1298,16 +1317,21 @@ function PitchCanvas(props: Props) {
         goalCelebColor.current = goalColor;
         goalCelebRightSide.current = scene.attackingHome;
         goalCelebScoringHome.current = scoringHome;
-        const portraitBurst = orientationRef.current === 'portrait';
-        const burstAt = projectDrawingPoint(targetX, targetY);
-        addParticles(spawnGoalBurst(
-          burstAt.x,
-          burstAt.y,
-          goalColor,
-          portraitBurst ? P : H - P,
-          scene.seed,
-          portraitBurst,
-        ));
+        // The burst is the largest thing that moves on a goal — up to the
+        // particle cap, flying the length of the pitch. Under reduced motion
+        // the goal is still a goal; it just arrives without the fireworks.
+        if (!reducedMotion) {
+          const portraitBurst = orientationRef.current === 'portrait';
+          const burstAt = projectDrawingPoint(targetX, targetY);
+          addParticles(spawnGoalBurst(
+            burstAt.x,
+            burstAt.y,
+            goalColor,
+            portraitBurst ? P : H - P,
+            scene.seed,
+            portraitBurst,
+          ));
+        }
         return;
       }
 
@@ -1935,11 +1959,27 @@ function PitchCanvas(props: Props) {
       // A whistle stops the match. Every branch below assumes the ball is in
       // play, so the whole block sits out while a stoppage is being shown —
       // which is the point: the ball has to stop for a foul to read as one.
-      const stoppagePlan = stoppageForBeat(live.routineBeat);
+      //
+      // The hold is the length of the beat that asked for it, read from the
+      // same table the playback clock ticks from. A fixed 104 frames outlived
+      // a live beat by a quarter of a second, ended 0.4 s before an immersive
+      // one, and outlasted a reduced-motion beat almost three times over.
+      const stoppagePlan = stoppageForBeat(
+        live.routineBeat,
+        stoppageHoldFrames(routineBeatHoldMs('foul', livePlaybackMode, reducedMotion)),
+      );
       const runningStoppage = stoppageRef.current;
       if (runningStoppage) {
         runningStoppage.frame += frameScale;
-        if (runningStoppage.frame >= runningStoppage.plan.holdFrames) stoppageRef.current = null;
+        // The whistle belongs to the beat that asked for it. When that beat is
+        // over — the tick fired early for a flash event, the viewer skipped,
+        // the mode changed — play has already moved on and a ball frozen on
+        // the spot is the wrong picture. With the hold derived from the beat
+        // the two normally end on the same frame; this catches the rest.
+        const beatStillCurrent = live.routineBeat?.id === runningStoppage.plan.key;
+        if (!beatStillCurrent || runningStoppage.frame >= runningStoppage.plan.holdFrames) {
+          stoppageRef.current = null;
+        }
       } else if (
         stoppagePlan
         // A directed moment owns the frame. A whistle must never cut away
@@ -2454,9 +2494,18 @@ function PitchCanvas(props: Props) {
       // Ball trail (motion blur). A `frame % 2` gate samples half as often per
       // second once the cadence drops, which silently doubles the length of
       // the trail on a machine that is already struggling.
+      //
+      // A smear behind the ball is motion by definition, so a viewer who asked
+      // for less of it gets the ball and none of the blur. The history is
+      // emptied rather than merely not extended: a preference turned on in the
+      // middle of a pass would otherwise leave a streak hanging in the air for
+      // as long as the samples take to age out.
       trailClockRef.current += frameScale;
       const trailNow = trailClockRef.current;
-      if (phaseStateRef.current !== 'holding') {
+      if (reducedMotion) {
+        if (ballHistory.current.length > 0) ballHistory.current.length = 0;
+        trailGainRef.current = 0;
+      } else if (phaseStateRef.current !== 'holding') {
         if (trailNow - lastTrailPushRef.current >= 2) {
           lastTrailPushRef.current = trailNow;
           pushBallTrail(displayBx, displayBy, displayArcLift);
@@ -3092,6 +3141,7 @@ function PitchCanvas(props: Props) {
                   : phaseProgress,
             visualScale: playerVisualScale,
             orientation: orientationRef.current,
+            reducedMotion,
           }),
         });
       };
@@ -3317,6 +3367,7 @@ function PitchCanvas(props: Props) {
           ballArcLift: ballArcLiftRef.current,
           animFrame: clock,
           orientation: orientationRef.current,
+          reducedMotion,
         });
       }
 

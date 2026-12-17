@@ -292,6 +292,14 @@ export interface BroadcastPlayerOptions {
    */
   diveTargetWidthFraction?: number;
   diveTargetLengthFraction?: number;
+  /**
+   * The viewer asked for less motion.
+   *
+   * Only the celebration hop is affected: the pose still ramps in and the arms
+   * still go up, but the body stays on the turf instead of leaving it twice a
+   * second for as long as the celebration window lasts.
+   */
+  reducedMotion?: boolean;
 }
 
 /**
@@ -315,6 +323,7 @@ export function drawBroadcastPlayer(
   const actionProgress = clamp(options.actionProgress ?? 0, 0, 1);
   const visualScale = options.visualScale ?? 1;
   const alpha = clamp(options.alpha ?? 1, 0, 1);
+  const reducedMotion = options.reducedMotion === true;
   if (alpha <= 0) return;
 
   const height = broadcastPlayerHeight(view, ground, visualScale);
@@ -453,10 +462,15 @@ export function drawBroadcastPlayer(
     // over to them are never in the air on the same frame — a row of
     // synchronized jumps reads as a wave machine, not as people.
     const hop = Math.abs(Math.sin(frame * CELEBRATE_HOP_RATE + seed * 0.83));
-    armRaise = clamp(0.74 + 0.26 * hop, 0, 1) * actionWave;
+    // A viewer who asked for less motion gets the pose and none of the hop:
+    // both arms up, feet on the turf. The raised arms are the whole
+    // silhouette, so the celebration still reads as one.
+    armRaise = clamp(reducedMotion ? 0.87 : 0.74 + 0.26 * hop, 0, 1) * actionWave;
     // A player still sprinting cannot also be jumping a stride off the turf,
     // so the hop shrinks with pace and a celebration run reads as a run.
-    jump = hop * height * CELEBRATE_HOP_HEIGHT * actionWave * (1 - 0.55 * moving);
+    jump = reducedMotion
+      ? 0
+      : hop * height * CELEBRATE_HOP_HEIGHT * actionWave * (1 - 0.55 * moving);
     legSwing *= 1 - actionWave;
     legDepth *= 1 - actionWave;
     armSwing = 0;
@@ -872,6 +886,14 @@ export interface BroadcastCelebrationOptions {
   ballArcLift: number;
   animFrame: number;
   orientation?: PitchOrientation;
+  /**
+   * The viewer asked for less motion.
+   *
+   * The cue keeps its light and its fade — neither of those is movement — and
+   * loses everything that travels: the expanding rings, the growing glow, the
+   * pocket running through the net and the pulse on the ball.
+   */
+  reducedMotion?: boolean;
 }
 
 /** Goal celebration anchored to the projected goal mouth rather than an edge. */
@@ -880,6 +902,7 @@ export function drawBroadcastGoalCelebration(
   options: BroadcastCelebrationOptions,
 ): void {
   const { view, celebFrame, goalEnd, teamColor, animFrame } = options;
+  const reducedMotion = options.reducedMotion === true;
   const t = 1 - celebFrame / GOAL_CELEB_MAX_FRAMES;
   const teamRgb = hexToRgbStr(teamColor);
   const goldRgb = '250,204,21';
@@ -894,7 +917,10 @@ export function drawBroadcastGoalCelebration(
   withUpright(ctx, mouth.x, mouth.y, options.orientation ?? 'landscape', () => {
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  for (let ring = 0; ring < 2; ring++) {
+  // The rings are the part of this cue that crosses the frame. They do not
+  // start at all under reduced motion; the glow below still fades out, it
+  // simply stops growing.
+  for (let ring = 0; ring < 2 && !reducedMotion; ring++) {
     const ringT = (t + ring * 0.24) % 1;
     if (ringT > 0.95) continue;
     const radius = unit * (0.6 + ringT * 5.2);
@@ -907,7 +933,7 @@ export function drawBroadcastGoalCelebration(
     ctx.stroke();
   }
   const glowAlpha = (1 - t) * 0.62;
-  const glowRadius = unit * (1.4 + t * 2.6);
+  const glowRadius = unit * (reducedMotion ? 1.4 : 1.4 + t * 2.6);
   const glow = ctx.createRadialGradient(ringX, ringY, unit * 0.15, ringX, ringY, glowRadius);
   glow.addColorStop(0, 'rgba(' + goldRgb + ',' + glowAlpha.toFixed(3) + ')');
   glow.addColorStop(0.6, 'rgba(' + teamRgb + ',' + (glowAlpha * 0.5).toFixed(3) + ')');
@@ -948,7 +974,7 @@ export function drawBroadcastGoalCelebration(
   const NET_COLUMNS = 4;
   const NET_SEGMENTS = 10;
   const ripple = (across: number, up: number): number =>
-    netRippleMeters({ across, up, t, impactAcross, impactUp }) * unit;
+    reducedMotion ? 0 : netRippleMeters({ across, up, t, impactAcross, impactUp }) * unit;
   // Every thread is sampled along its length rather than drawn as one line, so
   // the ripple is a pocket that travels outward from the ball instead of the
   // whole net lifting in unison.
@@ -979,7 +1005,9 @@ export function drawBroadcastGoalCelebration(
   ctx.stroke();
 
   const ballLift = view.liftPixels(options.ballArcLift, ball.scale);
-  const ballGlowRadius = unit * (0.9 + Math.sin(animFrame * 0.3) * 0.22);
+  // The pulse is a radius oscillating twelve times a second. Reduced motion
+  // keeps the glow at its resting size and lets it fade like everything else.
+  const ballGlowRadius = unit * (reducedMotion ? 0.9 : 0.9 + Math.sin(animFrame * 0.3) * 0.22);
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   const ballGlow = ctx.createRadialGradient(

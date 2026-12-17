@@ -64,6 +64,7 @@ export default function Coaches() {
         description={`${employed.length} 名在职 · ${unemployed.length} 名空闲`}
         actions={
           <select
+            aria-label="教练排序方式"
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as SortKey)}
             className="text-xs bg-slate-800 border border-slate-700 text-slate-300 rounded-lg px-2 py-1.5 cursor-pointer"

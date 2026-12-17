@@ -47,15 +47,21 @@ const ACHIEVEMENT_ICON: Record<string, IconName> = {
   legend_team: 'star-glow',
 };
 
+const FADE_IN_MS = 50;
+const FADE_OUT_MS = 2800;
+const TRANSITION_MS = 500;
+const DISMISS_MS = FADE_OUT_MS + TRANSITION_MS;
+
 export default function AchievementToast({ achievements, onDismiss }: Props) {
   const [visible, setVisible] = useState(false);
   const achievement = achievements[0];
   const batchKey = achievements.map(item => item.id).join('|');
 
   useEffect(() => {
-    const fadeIn = setTimeout(() => setVisible(true), 50);
-    const fadeOut = setTimeout(() => setVisible(false), 2800);
-    const dismiss = setTimeout(onDismiss, 3200);
+    const fadeIn = setTimeout(() => setVisible(true), FADE_IN_MS);
+    const fadeOut = setTimeout(() => setVisible(false), FADE_OUT_MS);
+    // 外层过渡是 500ms：必须等淡出真正结束再卸载，否则最后约 100ms 被硬切。
+    const dismiss = setTimeout(onDismiss, DISMISS_MS);
     return () => { clearTimeout(fadeIn); clearTimeout(fadeOut); clearTimeout(dismiss); };
   }, [batchKey, onDismiss]);
 

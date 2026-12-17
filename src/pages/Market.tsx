@@ -93,7 +93,7 @@ export default function Market() {
       <PageHeader
         title={`转会窗口 S${tw.season}`}
         icon={<Icon name="stadium" size={26} accent="var(--competition-gold)" />}
-        description="仅你的收藏球队需要决策，其他球队已自动处理"
+        description="仅你的关注球队需要决策，其他球队已自动处理"
         actions={favTeamFinances && (
           <div className="text-right">
             <div className={`text-2xl font-bold ${financeTone(favTeamFinances.cash)}`}>{formatMoney(favTeamFinances.cash)}</div>
@@ -187,6 +187,7 @@ export default function Market() {
                   <input
                     type="number"
                     inputMode="numeric"
+                    aria-label={`为 ${t.playerName} 报价`}
                     value={currentBid}
                     onChange={e => setBidValues({ ...bidValues, [t.id]: Math.max(1, parseInt(e.target.value) || 1) })}
                     className="text-sm sm:text-xs px-2 py-2 sm:py-1 w-full sm:w-24 min-w-0 bg-slate-900 border border-slate-700 rounded text-slate-200"

@@ -39,6 +39,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  vi.unstubAllGlobals();
 });
 
 describe('SegmentedControl scrolling', () => {
@@ -51,5 +52,21 @@ describe('SegmentedControl scrolling', () => {
 
     expect(last.getAttribute('aria-selected')).toBe('true');
     expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+  });
+
+  it('scrolls instantly when reduced motion is requested', () => {
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      matches: query.includes('prefers-reduced-motion'),
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })));
+    act(() => root.render(<Harness />));
+    scrollIntoView.mockClear();
+
+    const last = [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].at(-1)!;
+    act(() => last.click());
+
+    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'auto', block: 'nearest', inline: 'nearest' });
   });
 });

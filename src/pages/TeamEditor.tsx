@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useId } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useGameStore } from '../store/game-store';
 import { defaultTeams } from '../config/teams';
@@ -15,6 +15,7 @@ const STORAGE_KEY = 'custom-teams-template';
 export default function TeamEditor() {
   const navigate = useNavigate();
   const newGame = useGameStore(s => s.newGame);
+  const world = useGameStore(s => s.world);
 
   const [teams, setTeams] = useState<TeamBase[]>(() => {
     try {
@@ -100,6 +101,7 @@ export default function TeamEditor() {
 
   const startVanilla = async () => {
     if (starting) return;
+    if (world && !window.confirm('用默认球队开新局会覆盖当前宇宙存档，且无法恢复。确定继续吗？')) return;
     setStarting(true);
     try {
       await newGame();
@@ -203,7 +205,7 @@ export default function TeamEditor() {
         <div className="flex gap-3 flex-wrap pt-2">
           <button onClick={startVanilla} disabled={starting}
             className="flex-1 px-5 py-3 bg-[var(--surface-raised)] hover:bg-slate-700 border border-[var(--border-strong)] text-slate-300 font-medium rounded-lg cursor-pointer transition-colors">
-            {starting ? '正在创建宇宙…' : '← 返回欢迎页（默认开局）'}
+            {starting ? '正在创建宇宙…' : '放弃编辑，用默认球队开新局'}
           </button>
           <button onClick={startGameWithCustom} disabled={starting} data-ui-feedback="confirm"
             className="flex-1 px-5 py-3 bg-[var(--action)] hover:bg-[var(--action-hover)] text-white font-bold rounded-lg cursor-pointer shadow-lg shadow-black/25">
@@ -216,20 +218,22 @@ export default function TeamEditor() {
 }
 
 function Field({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  const id = useId();
   return (
     <div>
-      <label className="block text-[10px] text-slate-500 mb-0.5">{label}</label>
-      <input type="text" value={value} onChange={e => onChange(e.target.value)}
+      <label htmlFor={id} className="block text-[10px] text-slate-500 mb-0.5">{label}</label>
+      <input id={id} type="text" value={value} onChange={e => onChange(e.target.value)}
         className="w-full px-2 py-1 bg-slate-900 border border-slate-700 rounded text-xs focus:border-[var(--focus-ring)]" />
     </div>
   );
 }
 
 function NumField({ label, value, onChange, max }: { label: string; value: number; onChange: (v: number) => void; max: number }) {
+  const id = useId();
   return (
     <div>
-      <label className="block text-[10px] text-slate-500 mb-0.5">{label}</label>
-      <input type="number" value={value} min={1} max={max} onChange={e => onChange(parseInt(e.target.value) || 0)}
+      <label htmlFor={id} className="block text-[10px] text-slate-500 mb-0.5">{label}</label>
+      <input id={id} type="number" value={value} min={1} max={max} onChange={e => onChange(parseInt(e.target.value) || 0)}
         className="w-full px-2 py-1 bg-slate-900 border border-slate-700 rounded text-xs focus:border-[var(--focus-ring)]" />
     </div>
   );

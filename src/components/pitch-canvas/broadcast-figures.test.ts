@@ -206,6 +206,7 @@ function drawActor(
   frame: number,
   speed = 0,
   challenge?: BroadcastChallengePose,
+  reducedMotion = false,
 ) {
   const view = createBroadcastView(rigForMoment('wide', true, 0.5, false), W, H, 'landscape');
   const ground = view.at(0.5, 0.5);
@@ -228,6 +229,7 @@ function drawActor(
     action,
     actionProgress,
     challenge,
+    reducedMotion,
   });
   const height = broadcastPlayerHeight(view, ground);
   const legWidth = Math.max(0.8, height * 0.075);
@@ -289,6 +291,19 @@ describe('goal celebration poses', () => {
     // Nothing to reach for: the arms stay down.
     expect(beaten.handsUp).toBe(0);
     expect(beaten.footLift).toBe(0);
+  });
+
+  it('keeps a celebrating player on the turf when less motion was asked for', () => {
+    let peak = drawActor('celebrate', 1, 0, 0, undefined, true);
+    for (let frame = 1; frame <= 60; frame += 1) {
+      const drawn = drawActor('celebrate', 1, frame, 0, undefined, true);
+      if (drawn.footLift > peak.footLift) peak = drawn;
+    }
+
+    // No hop at any point in the cycle — but the pose is unchanged, so the
+    // celebration still reads as one.
+    expect(peak.footLift).toBe(0);
+    expect(peak.handsUp).toBe(2);
   });
 });
 

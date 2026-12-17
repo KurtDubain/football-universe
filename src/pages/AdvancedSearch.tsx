@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useId, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useGameStore } from '../store/game-store';
 import { useUiSessionState } from '../app/ui-session-state';
@@ -381,11 +381,16 @@ function NumberRange({
   max?: number;
   onChange: (min: number | undefined, max: number | undefined) => void;
 }) {
+  const id = useId();
+  const minId = `${id}-min`;
+  const maxId = `${id}-max`;
   return (
     <div>
       <div className="text-[10px] text-slate-500 mb-1">{label}</div>
       <div className="flex items-center gap-2">
+        <label htmlFor={minId} className="sr-only">{label} 最小</label>
         <input
+          id={minId}
           type="number"
           value={min ?? ''}
           onChange={(e) => onChange(e.target.value ? Number(e.target.value) : undefined, max)}
@@ -393,7 +398,9 @@ function NumberRange({
           className="w-20 min-h-11 px-3 bg-slate-700 border border-slate-600 rounded text-xs text-slate-200 focus:border-[var(--focus-ring)]"
         />
         <span className="text-slate-500">—</span>
+        <label htmlFor={maxId} className="sr-only">{label} 最大</label>
         <input
+          id={maxId}
           type="number"
           value={max ?? ''}
           onChange={(e) => onChange(min, e.target.value ? Number(e.target.value) : undefined)}
@@ -406,10 +413,12 @@ function NumberRange({
 }
 
 function NumberInput({ label, value, onChange }: { label: string; value?: number; onChange: (v: number | undefined) => void }) {
+  const id = useId();
   return (
     <div>
-      <div className="text-[10px] text-slate-500 mb-1">{label}</div>
+      <label htmlFor={id} className="block text-[10px] text-slate-500 mb-1">{label}</label>
       <input
+        id={id}
         type="number"
         value={value ?? ''}
         onChange={(e) => onChange(e.target.value ? Number(e.target.value) : undefined)}

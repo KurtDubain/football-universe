@@ -112,6 +112,8 @@ export default function Calendar() {
                       : 'bg-slate-800/30 border-slate-700/40'
                 }`}>
                   <button
+                    aria-expanded={isExpanded}
+                    aria-controls={`calendar-window-${win.id}`}
                     onClick={() => setExpandedWindow(isExpanded ? null : win.id)}
                     className="w-full flex items-center gap-2 px-4 py-2.5 hover:bg-slate-700/20 cursor-pointer text-left"
                   >
@@ -134,7 +136,7 @@ export default function Calendar() {
 
                   {/* Expanded: show fixtures/results, all CLICKABLE */}
                   {isExpanded && (
-                    <div className="border-t border-slate-700/60 p-2 space-y-1">
+                    <div id={`calendar-window-${win.id}`} className="border-t border-slate-700/60 p-2 space-y-1">
                       {isCompleted && win.results.map(r => {
                         const homeTeam = world.teamBases[r.homeTeamId];
                         const awayTeam = world.teamBases[r.awayTeamId];
