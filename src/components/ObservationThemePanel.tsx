@@ -67,11 +67,11 @@ export default function ObservationThemePanel({
         <div className={`px-3 ${embedded ? 'pb-3 pt-1' : 'py-3'}`}>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             {theme.playerId ? (
-              <Link to={`/player/${theme.playerId}`} className="text-sm font-semibold text-slate-100 hover:text-emerald-300">
+              <Link to={`/player/${theme.playerId}`} className="flex min-h-6 items-center text-sm font-semibold text-slate-100 hover:text-emerald-300">
                 {theme.title}
               </Link>
             ) : theme.teamId ? (
-              <Link to={`/team/${theme.teamId}`} className="text-sm font-semibold text-slate-100 hover:text-emerald-300">
+              <Link to={`/team/${theme.teamId}`} className="flex min-h-6 items-center text-sm font-semibold text-slate-100 hover:text-emerald-300">
                 {theme.title}
               </Link>
             ) : (

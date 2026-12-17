@@ -767,14 +767,19 @@ body {
 .cup-bracket-round-nav button[data-active='true'] { box-shadow: inset 0 -2px var(--action); }
 .cup-bracket-round-nav button[aria-selected='true'] { border-color: color-mix(in srgb, var(--action) 72%, var(--border-strong)); background: var(--action-soft); color: #fff; }
 
+/* 底色与上下边线放在外框上：滚动容器本身要挂 mask 渐隐，
+   底色跟着一起被抹掉会露出页面底色，看起来像渲染缺口。 */
+.cup-bracket-scroll-frame {
+  border-block: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--surface-panel) 72%, var(--surface-page));
+}
+
 .cup-bracket-scroll {
   position: relative;
   width: 100%;
   max-width: 100%;
   overflow-x: auto;
   overflow-y: hidden;
-  border-block: 1px solid var(--border-subtle);
-  background: color-mix(in srgb, var(--surface-panel) 72%, var(--surface-page));
   overscroll-behavior-x: contain;
   scroll-snap-type: x proximity;
   scrollbar-color: var(--border-strong) transparent;
@@ -945,12 +950,14 @@ body {
     backdrop-filter: blur(8px);
   }
   .cup-bracket-round-nav button { min-height: 2.75rem; }
-  .cup-bracket-scroll {
+  .cup-bracket-scroll-frame {
     width: calc(100% + 0.5rem);
-    height: min(62svh, 34rem);
-    min-height: 24rem;
     max-width: calc(100% + 0.5rem);
     margin-inline: -0.25rem;
+  }
+  .cup-bracket-scroll {
+    height: min(62svh, 34rem);
+    min-height: 24rem;
     overflow: auto;
     overscroll-behavior: contain auto;
     scroll-snap-type: x proximity;
@@ -1304,13 +1311,17 @@ body {
   scroll-snap-type: x proximity;
   scrollbar-width: thin;
 }
-.ui-segmented-scrollable[data-scroll-start='true'][data-scroll-end='false'] {
+/* 横向溢出提示：被裁掉的一侧渐隐，滚到头就消失。
+   `.ui-scroll-hint` 只负责渐隐，滚动本身由容器自己的 overflow 决定；
+   两边都到头（内容没溢出）时不加 mask。状态由 useScrollEdges 写入，
+   分段控件在 scrollable 时也挂这个类，所以两边共用同一套规则。 */
+.ui-scroll-hint[data-scroll-start='true'][data-scroll-end='false'] {
   mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 1.5rem), transparent 100%);
 }
-.ui-segmented-scrollable[data-scroll-start='false'][data-scroll-end='true'] {
+.ui-scroll-hint[data-scroll-start='false'][data-scroll-end='true'] {
   mask-image: linear-gradient(to right, transparent 0, #000 1.5rem, #000 100%);
 }
-.ui-segmented-scrollable[data-scroll-start='false'][data-scroll-end='false'] {
+.ui-scroll-hint[data-scroll-start='false'][data-scroll-end='false'] {
   mask-image: linear-gradient(to right, transparent 0, #000 1.5rem, #000 calc(100% - 1.5rem), transparent 100%);
 }
 
@@ -1490,16 +1501,7 @@ body {
     padding-top: 0.75rem;
     padding-bottom: 0.75rem;
   }
-  .mobile-drawer-panel {
-    padding-top: env(safe-area-inset-top);
-    padding-bottom: env(safe-area-inset-bottom);
-  }
-  .app-shell-header {
-    height: calc(48px + env(safe-area-inset-top));
-    padding-top: env(safe-area-inset-top);
-  }
   .app-route-content {
-    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
     overscroll-behavior: contain;
   }
   .mobile-advance-dock {
@@ -1578,6 +1580,63 @@ body {
   .club-headline-stat strong { font-size: 1.1rem; }
   .competition-champion { width: 100%; justify-content: center; }
   .competition-champion strong { max-width: 11rem; }
+}
+
+/* ── 安全区：按宽度分档，不再只挂在 <640px 上 ───────────────────────────────
+   横屏手机宽度能到 844px，但刘海和圆角照样会切到顶栏与内容；原来的规则在
+   639px 以上完全不生效，实测 844×390 下顶栏 padding-top 是 0。左右 inset 是
+   全项目第一次补上。
+   --safe-x 取左右两侧较大值：横屏时刘海只在一侧，另一侧多出的内边距换来
+   对称排版，也省掉每条规则里重复两次的 env()。--shell-pad 跟着断点走，
+   桌面端仍是 sm:p-5 的 1.25rem，不被缩成 0.75rem。 */
+:root {
+  --safe-x: max(env(safe-area-inset-left), env(safe-area-inset-right));
+  --shell-pad: 1.25rem;
+}
+
+@media (max-width: 639px) {
+  :root { --shell-pad: 0.75rem; }
+}
+
+.app-shell-header {
+  height: calc(48px + env(safe-area-inset-top));
+  padding-top: env(safe-area-inset-top);
+  padding-inline: max(var(--shell-pad), var(--safe-x));
+}
+
+.app-route-content {
+  padding-inline: max(var(--shell-pad), var(--safe-x));
+  padding-bottom: calc(var(--shell-pad) + env(safe-area-inset-bottom));
+}
+
+/* 抽屉与比赛详情浮层都是贴边的整屏面板，四边都要让开。 */
+.mobile-drawer-panel,
+.match-detail-overlay {
+  padding: env(safe-area-inset-top) var(--safe-x) env(safe-area-inset-bottom) var(--safe-x);
+}
+
+/* 直播浮层原来靠 p-3 + max-h-[calc(100dvh-24px)] 假设四周只有 12px，
+   刘海与底部横条会盖住弹层首尾；内边距带上 inset，壳改成 max-h-full
+   （百分比按浮层内容盒解析，已经扣掉内边距）。 */
+.match-live-overlay {
+  padding: max(0.75rem, env(safe-area-inset-top)) max(0.75rem, var(--safe-x)) max(0.75rem, env(safe-area-inset-bottom)) max(0.75rem, var(--safe-x));
+}
+
+/* ── 触屏：iOS 聚焦放大与滑块命中区 ────────────────────────────────────────
+   iOS Safari 在输入控件计算字号小于 16px 时会放大页面并锁死缩放，只能靠字号
+   兜底。按输入方式（pointer: coarse）判断而不是按宽度，覆盖横屏手机与平板，
+   桌面端保留 12–14px 的紧凑观感。checkbox/radio/range/color 不触发放大。 */
+@media (pointer: coarse) {
+  input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='hidden']),
+  select,
+  textarea {
+    font-size: 1rem;
+  }
+
+  /* range 的可拖拽区域就是 input 自身，24px 高在手指下太窄。 */
+  input[type='range'] {
+    min-height: 2.75rem;
+  }
 }
 
 @media (max-width: 639px) and (max-height: 700px) {

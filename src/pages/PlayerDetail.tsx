@@ -288,7 +288,7 @@ function PlayerDetailContent({ world, uuid }: { world: GameWorld; uuid: string }
           <div className="min-w-0 flex-1">
             <h2 className="text-xl font-bold text-slate-100">{player.name ?? `${player.number}号球员`}</h2>
             <div className="flex items-center gap-2 mt-1 flex-wrap">
-              <Link to={`/team/${teamId}`} className="flex items-center gap-1 text-xs text-blue-400 hover:text-blue-300">
+              <Link to={`/team/${teamId}`} className="flex min-h-6 items-center gap-1 text-xs text-blue-400 hover:text-blue-300">
                 <span className="w-2 h-2 rounded-full" style={{ backgroundColor: team.color }} />
                 {team.name}
               </Link>

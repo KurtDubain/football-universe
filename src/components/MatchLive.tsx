@@ -428,7 +428,7 @@ function MatchLiveSession({ result, teamBases, onClose, featured = false }: Prop
       data-closing={closing || undefined}
       className="match-live-overlay fixed inset-0 bg-black/85 backdrop-blur-sm z-[500] flex items-center justify-center p-3"
     >
-      <div className={`match-live-shell relative flex max-h-[calc(100dvh-24px)] w-full max-w-5xl flex-col overflow-hidden bg-slate-900 shadow-2xl animate-scale-in motion-reduce:animate-none border ${closing ? 'match-live-shell-closing' : ''} ${
+      <div className={`match-live-shell relative flex max-h-full w-full max-w-5xl flex-col overflow-hidden bg-slate-900 shadow-2xl animate-scale-in motion-reduce:animate-none border ${closing ? 'match-live-shell-closing' : ''} ${
         playback.goalFlash ? 'border-green-500/50' : 'border-slate-800'
       } transition-colors duration-500`}>
 

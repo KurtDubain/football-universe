@@ -25,8 +25,10 @@ const TONE_LABELS: Record<OpeningTone, string> = {
 };
 
 function TeamLink({ id, name }: { id: string; name: string }) {
+  // 抽签表是密集列表，44px 会把整张表撑散；这里取 WCAG 2.5.8 的 24px 下限。
+  // 自己负责截断：父级 span 的 ellipsis 管不到块级子元素。
   return (
-    <Link to={`/team/${id}`} className="hover:text-slate-100 hover:underline">
+    <Link to={`/team/${id}`} className="block min-h-6 truncate leading-6 hover:text-slate-100 hover:underline">
       {name}
     </Link>
   );
@@ -46,7 +48,9 @@ function GroupTable({ group }: { group: OpeningGroup }) {
       <ul className="space-y-0.5">
         {group.teams.map(team => (
           <li key={team.teamId} className="flex items-center justify-between gap-2 text-[11px]">
-            <span className="min-w-0 truncate text-slate-300">
+            {/* min-w-6：两字短名只有 22px 宽，补到 24px 才够 WCAG 2.5.8 的最小目标；
+                它同时顶替 min-w-0 的作用——仍可收缩到 24px，长名字照样截断。 */}
+            <span className="min-w-6 truncate text-slate-300">
               <TeamLink id={team.teamId} name={team.shortName} />
             </span>
             <span className="shrink-0 tabular-nums text-slate-500">{team.overall}</span>

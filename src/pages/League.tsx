@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { Fragment, useMemo, useState, useSyncExternalStore } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useGameStore } from '../store/game-store';
 import { predictMatch } from '../engine/match/prediction';
@@ -24,10 +24,37 @@ import { VenueTag } from '../components/VenueTag';
 import { useUiSessionState } from '../app/ui-session-state';
 import WorldProgressEmptyState from '../components/WorldProgressEmptyState';
 
+/** 手机端积分榜实际可见的列数：# / 球队 / 赛 / 胜 / 平 / 负 / 净 / 分。 */
+const MOBILE_STANDING_COLUMNS = 8;
+const MOBILE_VIEWPORT_QUERY = '(max-width: 639px)';
+
+function subscribeMobileViewport(onChange: () => void): () => void {
+  if (typeof window === 'undefined') return () => undefined;
+  const media = typeof window.matchMedia === 'function' ? window.matchMedia(MOBILE_VIEWPORT_QUERY) : null;
+  if (media) {
+    media.addEventListener('change', onChange);
+    return () => media.removeEventListener('change', onChange);
+  }
+  window.addEventListener('resize', onChange);
+  return () => window.removeEventListener('resize', onChange);
+}
+
+function getMobileViewportSnapshot(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (typeof window.matchMedia === 'function') return window.matchMedia(MOBILE_VIEWPORT_QUERY).matches;
+  return window.innerWidth < 640;
+}
+
+/** 桌面端保持原表格：只有 <640px 才渲染可展开行。 */
+function useIsMobileViewport(): boolean {
+  return useSyncExternalStore(subscribeMobileViewport, getMobileViewportSnapshot, () => false);
+}
+
 export default function League() {
   const { level } = useParams<{ level: string }>();
   const world = useGameStore((s) => s.world);
   const [expandedRound, setExpandedRound] = useState<number | null>(null);
+  const [expandedTeamId, setExpandedTeamId] = useState<string | null>(null);
   const [tab, setTab] = useUiSessionState<'standings' | 'schedule' | 'trend'>('ui.league.tab', 'standings');
 
   // Modal state
@@ -46,6 +73,7 @@ export default function League() {
     () => (playerStats ? getTopScorerByTeamFromSegments(playerStatSegments, playerStats) : {}),
     [playerStatSegments, playerStats],
   );
+  const isMobileViewport = useIsMobileViewport();
 
   if (!world) {
     return <div className="text-slate-400">正在加载...</div>;
@@ -316,146 +344,224 @@ export default function League() {
                     const zone = visibleRank === null ? 'mid' : getRowZone(pos);
                     const teamBase = world.teamBases[entry.teamId];
                     const boundary = visibleRank !== null && isZoneBoundary(pos);
+                    const teamName = getTeamName(entry.teamId, world.teamBases);
+                    const detailsId = `league-standing-details-${entry.teamId}`;
+                    const isRowExpanded = isMobileViewport && expandedTeamId === entry.teamId;
+                    const toggleRow = () => {
+                      setExpandedTeamId((current) => (current === entry.teamId ? null : entry.teamId));
+                    };
+
+                    const rankContent = (
+                      <>
+                        <span className={`inline-flex items-center justify-center w-5 h-5 sm:w-6 sm:h-6 rounded-md text-[11px] sm:text-xs font-bold ${getPosBadgeClass(zone)}`}>
+                          {visibleRank ?? '—'}
+                        </span>
+                        {entry.previousPosition != null && entry.played > 0 && (() => {
+                          const diff = entry.previousPosition - pos;
+                          if (diff > 0) return <span className="text-[11px] text-green-400">▲</span>;
+                          if (diff < 0) return <span className="text-[11px] text-red-400">▼</span>;
+                          return <span className="text-[11px] text-slate-600">—</span>;
+                        })()}
+                      </>
+                    );
+
+                    // 隐藏列与手机展开区共用同一份渲染结果，避免两处逻辑漂移。
+                    const scorerContent = (() => {
+                      const scorer = teamTopScorers[entry.teamId];
+                      if (!scorer) return <span className="text-slate-600 text-xs">—</span>;
+                      const player = Object.values(world.squads).flatMap((squad) => squad).find(p => p.uuid === scorer.playerId);
+                      if (!player) return <span className="text-slate-600 text-xs">—</span>;
+                      return (
+                        <Link
+                          to={`/player/${scorer.playerId}`}
+                          className="text-xs text-slate-300 hover:text-blue-400 truncate inline-block max-w-[120px]"
+                          title={`${player.name} ${scorer.goals}球`}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <span className="text-slate-200">{player.name}</span>
+                          <span className="text-slate-500 ml-1">{scorer.goals}球</span>
+                        </Link>
+                      );
+                    })();
+
+                    const situationContent = (() => {
+                      const totalRounds = config?.rounds ?? 30;
+                      const played = entry.played;
+                      const remaining = totalRounds - played;
+                      if (remaining <= 0 || played < 3) return null;
+                      const myIdx = i; // 行索引就是名次下标，indexOf 是 O(n²) 的多余查找
+                      const leaderPts = standings[0]?.points ?? 0;
+                      const myMaxPts = entry.points + remaining * 3;
+                      const relegZone = config?.directRelegation ?? 2;
+                      const playoffZone = config?.playoffRelegation ?? 1;
+                      const relegIdx = standings.length - relegZone - playoffZone;
+
+                      // 形势列只陈述积分事实。剩余轮次、对手强度与赛程难度都不在模拟
+                      // 结果里，把分差折算成百分比只会是编造的概率；只有能证明的锁定态
+                      // 才配做成徽章，其余一律给原始分差。
+                      // 排名只可能被身后的球队追上，所以"数学锁定"只需比较相邻名次的
+                      // 可达上限：chaser 是身后最近的球队，rivalAbove 是身前最近的。
+                      const chaser = standings[myIdx + 1];
+                      const chaserMax = chaser ? chaser.points + remaining * 3 : null;
+                      const rivalAbove = myIdx > 0 ? standings[myIdx - 1]?.points ?? null : null;
+
+                      const badge = (text: string, cls: string) => (
+                        <span className={`inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-semibold ${cls}`}>{text}</span>
+                      );
+                      const gap = (label: string, diff: number) => (
+                        <span className="text-[11px] text-slate-300">
+                          {label} {diff > 0 ? '+' : ''}{diff} 分
+                        </span>
+                      );
+
+                      if (chaserMax !== null && myIdx === 0 && entry.points > chaserMax) {
+                        return badge('冠 ✓', 'bg-amber-500/20 text-amber-300');
+                      }
+                      if (chaserMax !== null && myIdx < relegIdx && entry.points > chaserMax) {
+                        return badge('保级锁定', 'bg-emerald-500/15 text-emerald-300');
+                      }
+                      if (rivalAbove !== null && myIdx >= relegIdx && rivalAbove > myMaxPts) {
+                        return badge('降级锁定', 'bg-red-500/20 text-red-300');
+                      }
+
+                      if (myIdx === 0) {
+                        return (
+                          <span className="text-[11px] text-slate-300">
+                            领先 {entry.points - (standings[1]?.points ?? 0)} 分
+                          </span>
+                        );
+                      }
+                      if (myMaxPts >= leaderPts && myIdx <= 3) {
+                        return gap('距榜首', entry.points - leaderPts);
+                      }
+                      if (myIdx >= relegIdx) {
+                        return gap('距安全线', entry.points - (rivalAbove ?? 0));
+                      }
+                      if (leagueLevel > 1 && directPromo > 0) {
+                        const promoLinePts = standings[directPromo - 1]?.points ?? 0;
+                        if (myMaxPts >= promoLinePts) {
+                          return gap('距升级线', entry.points - promoLinePts);
+                        }
+                      }
+                      return gap('距降级线', entry.points - (standings[relegIdx]?.points ?? 0));
+                    })();
+
+                    const formContent = formatForm(entry.form.slice(-5)).map((f, fi) => (
+                      <span key={fi} className={`inline-flex items-center justify-center w-4 h-4 sm:w-5 sm:h-5 rounded text-[11px] font-bold text-white ${f.color}`}>
+                        {f.label}
+                      </span>
+                    ));
 
                     return (
-                      <tr
-                        key={entry.teamId}
-                        className={`border-t hover:bg-slate-700/30 transition-all hover-lift ${
-                          boundary ? 'border-t-2' : 'border-slate-700/50'
-                        } ${
-                          boundary && (zone === 'releg' || zone === 'playoff-releg')
-                            ? 'border-t-red-600/40'
-                            : boundary
-                            ? 'border-t-green-600/40'
-                            : ''
-                        } ${getRowBgClass(zone)}`}
-                      >
-                        <td data-testid="league-standing-rank" className="text-center px-1.5 sm:px-2 py-2">
-                          <div className="flex items-center justify-center gap-0.5">
-                            <span className={`inline-flex items-center justify-center w-5 h-5 sm:w-6 sm:h-6 rounded-md text-[11px] sm:text-xs font-bold ${getPosBadgeClass(zone)}`}>
-                              {visibleRank ?? '—'}
-                            </span>
-                            {entry.previousPosition != null && entry.played > 0 && (() => {
-                              const diff = entry.previousPosition - pos;
-                              if (diff > 0) return <span className="text-[11px] text-green-400">▲</span>;
-                              if (diff < 0) return <span className="text-[11px] text-red-400">▼</span>;
-                              return <span className="text-[11px] text-slate-600">—</span>;
-                            })()}
-                          </div>
-                        </td>
-                        <td className="px-1.5 sm:px-2 py-2">
-                          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-                            {teamBase && <TeamBadge teamId={entry.teamId} shortName={teamBase.shortName} color={teamBase.color} size={24} />}
-                            <Link to={`/team/${entry.teamId}`} className="inline-flex min-h-10 items-center text-slate-200 hover:text-blue-400 transition-colors whitespace-nowrap text-xs sm:min-h-0 sm:text-sm" title={getTeamName(entry.teamId, world.teamBases)}>
-                              {getTeamShortName(entry.teamId, world.teamBases)}
-                            </Link>
-                            {teamBase?.region && (
-                              <span className="hidden shrink-0 text-[11px] text-slate-500 sm:inline">{teamBase.region.split('+')[1]}</span>
-                            )}
-                          </div>
-                        </td>
-                        <td className="text-right px-1 sm:px-2 py-2 text-slate-400 text-xs sm:text-sm">{entry.played}</td>
-                        <td className="text-right px-1 sm:px-2 py-2 text-slate-300 text-xs sm:text-sm">{entry.won}</td>
-                        <td className="text-right px-1 sm:px-2 py-2 text-slate-300 text-xs sm:text-sm">{entry.drawn}</td>
-                        <td className="text-right px-1 sm:px-2 py-2 text-slate-300 text-xs sm:text-sm">{entry.lost}</td>
-                        <td className="hidden md:table-cell text-right px-2 py-2 text-slate-300">{entry.goalsFor}</td>
-                        <td className="hidden sm:table-cell text-right px-2 py-2 text-slate-300">{entry.goalsAgainst}</td>
-                        <td className="text-right px-1 sm:px-2 py-2 text-slate-300 text-xs sm:text-sm">
-                          {entry.goalDifference > 0 ? `+${entry.goalDifference}` : entry.goalDifference}
-                        </td>
-                        <td className="hidden md:table-cell text-left px-2 py-2">
-                          {(() => {
-                            const scorer = teamTopScorers[entry.teamId];
-                            if (!scorer) return <span className="text-slate-600 text-xs">—</span>;
-                            const player = Object.values(world.squads).flatMap((squad) => squad).find(p => p.uuid === scorer.playerId);
-                            if (!player) return <span className="text-slate-600 text-xs">—</span>;
-                            return (
-                              <Link
-                                to={`/player/${scorer.playerId}`}
-                                className="text-xs text-slate-300 hover:text-blue-400 truncate inline-block max-w-[120px]"
-                                title={`${player.name} ${scorer.goals}球`}
-                                onClick={(e) => e.stopPropagation()}
+                      <Fragment key={entry.teamId}>
+                        <tr
+                          data-testid="league-standing-row"
+                          onClick={isMobileViewport ? toggleRow : undefined}
+                          className={`border-t hover:bg-slate-700/30 transition-all hover-lift ${
+                            boundary ? 'border-t-2' : 'border-slate-700/50'
+                          } ${
+                            boundary && (zone === 'releg' || zone === 'playoff-releg')
+                              ? 'border-t-red-600/40'
+                              : boundary
+                              ? 'border-t-green-600/40'
+                              : ''
+                          } ${getRowBgClass(zone)} ${isMobileViewport ? 'cursor-pointer' : ''}`}
+                        >
+                          <td data-testid="league-standing-rank" className="text-center px-0 sm:px-2 py-2">
+                            {isMobileViewport ? (
+                              <button
+                                type="button"
+                                data-testid="league-standing-toggle"
+                                aria-expanded={isRowExpanded}
+                                aria-controls={detailsId}
+                                aria-label={`${isRowExpanded ? '收起' : '展开'} ${teamName} 积分明细`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  toggleRow();
+                                }}
+                                className="inline-flex min-h-11 min-w-11 items-center justify-center gap-0.5 rounded-md align-middle cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                               >
-                                <span className="text-slate-200">{player.name}</span>
-                                <span className="text-slate-500 ml-1">{scorer.goals}球</span>
+                                {rankContent}
+                              </button>
+                            ) : (
+                              <div className="flex items-center justify-center gap-0.5">{rankContent}</div>
+                            )}
+                          </td>
+                          <td className="px-1.5 sm:px-2 py-2">
+                            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                              {teamBase && <TeamBadge teamId={entry.teamId} shortName={teamBase.shortName} color={teamBase.color} size={24} />}
+                              <Link
+                                to={`/team/${entry.teamId}`}
+                                onClick={(e) => e.stopPropagation()}
+                                className="inline-flex min-h-11 min-w-11 items-center justify-center text-slate-200 hover:text-blue-400 transition-colors whitespace-nowrap text-xs sm:min-h-0 sm:min-w-0 sm:justify-start sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                                title={teamName}
+                              >
+                                {getTeamShortName(entry.teamId, world.teamBases)}
                               </Link>
-                            );
-                          })()}
-                        </td>
-                        <td className="text-right px-1.5 sm:px-2 py-2 font-bold text-sm text-slate-100">{entry.points}</td>
-                        <td className="hidden sm:table-cell text-left px-1 py-2">
-                          {(() => {
-                            const totalRounds = config?.rounds ?? 30;
-                            const played = entry.played;
-                            const remaining = totalRounds - played;
-                            if (remaining <= 0 || played < 3) return null;
-                            const myIdx = i; // 行索引就是名次下标，indexOf 是 O(n²) 的多余查找
-                            const leaderPts = standings[0]?.points ?? 0;
-                            const myMaxPts = entry.points + remaining * 3;
-                            const relegZone = config?.directRelegation ?? 2;
-                            const playoffZone = config?.playoffRelegation ?? 1;
-                            const relegIdx = standings.length - relegZone - playoffZone;
-
-                            // 形势列只陈述积分事实。剩余轮次、对手强度与赛程难度都不在模拟
-                            // 结果里，把分差折算成百分比只会是编造的概率；只有能证明的锁定态
-                            // 才配做成徽章，其余一律给原始分差。
-                            // 排名只可能被身后的球队追上，所以"数学锁定"只需比较相邻名次的
-                            // 可达上限：chaser 是身后最近的球队，rivalAbove 是身前最近的。
-                            const chaser = standings[myIdx + 1];
-                            const chaserMax = chaser ? chaser.points + remaining * 3 : null;
-                            const rivalAbove = myIdx > 0 ? standings[myIdx - 1]?.points ?? null : null;
-
-                            const badge = (text: string, cls: string) => (
-                              <span className={`inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-semibold ${cls}`}>{text}</span>
-                            );
-                            const gap = (label: string, diff: number) => (
-                              <span className="text-[11px] text-slate-300">
-                                {label} {diff > 0 ? '+' : ''}{diff} 分
-                              </span>
-                            );
-
-                            if (chaserMax !== null && myIdx === 0 && entry.points > chaserMax) {
-                              return badge('冠 ✓', 'bg-amber-500/20 text-amber-300');
-                            }
-                            if (chaserMax !== null && myIdx < relegIdx && entry.points > chaserMax) {
-                              return badge('保级锁定', 'bg-emerald-500/15 text-emerald-300');
-                            }
-                            if (rivalAbove !== null && myIdx >= relegIdx && rivalAbove > myMaxPts) {
-                              return badge('降级锁定', 'bg-red-500/20 text-red-300');
-                            }
-
-                            if (myIdx === 0) {
-                              return (
-                                <span className="text-[11px] text-slate-300">
-                                  领先 {entry.points - (standings[1]?.points ?? 0)} 分
-                                </span>
-                              );
-                            }
-                            if (myMaxPts >= leaderPts && myIdx <= 3) {
-                              return gap('距榜首', entry.points - leaderPts);
-                            }
-                            if (myIdx >= relegIdx) {
-                              return gap('距安全线', entry.points - (rivalAbove ?? 0));
-                            }
-                            if (leagueLevel > 1 && directPromo > 0) {
-                              const promoLinePts = standings[directPromo - 1]?.points ?? 0;
-                              if (myMaxPts >= promoLinePts) {
-                                return gap('距升级线', entry.points - promoLinePts);
-                              }
-                            }
-                            return gap('距降级线', entry.points - (standings[relegIdx]?.points ?? 0));
-                          })()}
-                        </td>
-                        <td className="hidden sm:table-cell text-center px-1 sm:px-2 py-2">
-                          <div className="flex gap-0.5 justify-center">
-                            {formatForm(entry.form.slice(-5)).map((f, fi) => (
-                              <span key={fi} className={`inline-flex items-center justify-center w-4 h-4 sm:w-5 sm:h-5 rounded text-[11px] font-bold text-white ${f.color}`}>
-                                {f.label}
-                              </span>
-                            ))}
-                          </div>
-                        </td>
-                      </tr>
+                              {teamBase?.region && (
+                                <span className="hidden shrink-0 text-[11px] text-slate-500 sm:inline">{teamBase.region.split('+')[1]}</span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="text-right px-1 sm:px-2 py-2 text-slate-400 text-xs sm:text-sm">{entry.played}</td>
+                          <td className="text-right px-1 sm:px-2 py-2 text-slate-300 text-xs sm:text-sm">{entry.won}</td>
+                          <td className="text-right px-1 sm:px-2 py-2 text-slate-300 text-xs sm:text-sm">{entry.drawn}</td>
+                          <td className="text-right px-1 sm:px-2 py-2 text-slate-300 text-xs sm:text-sm">{entry.lost}</td>
+                          <td className="hidden md:table-cell text-right px-2 py-2 text-slate-300">{entry.goalsFor}</td>
+                          <td className="hidden sm:table-cell text-right px-2 py-2 text-slate-300">{entry.goalsAgainst}</td>
+                          <td className="text-right px-1 sm:px-2 py-2 text-slate-300 text-xs sm:text-sm">
+                            {entry.goalDifference > 0 ? `+${entry.goalDifference}` : entry.goalDifference}
+                          </td>
+                          <td className="hidden md:table-cell text-left px-2 py-2">
+                            {scorerContent}
+                          </td>
+                          <td className="text-right px-1.5 sm:px-2 py-2 font-bold text-sm text-slate-100">{entry.points}</td>
+                          <td className="hidden sm:table-cell text-left px-1 py-2">
+                            {situationContent}
+                          </td>
+                          <td className="hidden sm:table-cell text-center px-1 sm:px-2 py-2">
+                            <div className="flex gap-0.5 justify-center">
+                              {formContent}
+                            </div>
+                          </td>
+                        </tr>
+                        {isMobileViewport && isRowExpanded && (
+                          <tr
+                            id={detailsId}
+                            data-testid="league-standing-details"
+                            className={`border-t border-slate-700/30 ${getRowBgClass(zone)}`}
+                          >
+                            <td colSpan={MOBILE_STANDING_COLUMNS} className="px-3 py-2.5">
+                              <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
+                                <div className="flex items-center justify-between gap-2">
+                                  <dt className="text-slate-500">进</dt>
+                                  <dd className="font-semibold text-slate-200 tabular-nums">{entry.goalsFor}</dd>
+                                </div>
+                                <div className="flex items-center justify-between gap-2">
+                                  <dt className="text-slate-500">失</dt>
+                                  <dd className="font-semibold text-slate-200 tabular-nums">{entry.goalsAgainst}</dd>
+                                </div>
+                                <div className="col-span-2 flex items-center justify-between gap-2">
+                                  <dt className="shrink-0 text-slate-500">全赛事队内射手</dt>
+                                  <dd className="min-w-0 text-right">{scorerContent}</dd>
+                                </div>
+                                <div className="flex items-center justify-between gap-2">
+                                  <dt className="shrink-0 text-slate-500">形势</dt>
+                                  <dd className="min-w-0 text-right">
+                                    {situationContent ?? <span className="text-slate-600 text-xs">—</span>}
+                                  </dd>
+                                </div>
+                                <div className="flex items-center justify-between gap-2">
+                                  <dt className="shrink-0 text-slate-500">近况</dt>
+                                  <dd>
+                                    {formContent.length > 0 ? formContent : <span className="text-slate-600 text-xs">—</span>}
+                                  </dd>
+                                </div>
+                              </dl>
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
                     );
                   })}
                 </tbody>

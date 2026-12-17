@@ -2,12 +2,12 @@ import {
   useCallback,
   useEffect,
   useRef,
-  useState,
   type HTMLAttributes,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from 'react';
 import { playUiFeedback } from '../feedback/game-feedback';
+import { useScrollEdges } from './use-scroll-edges';
 
 function cx(...classes: Array<string | false | null | undefined>): string {
   return classes.filter(Boolean).join(' ');
@@ -136,18 +136,8 @@ export function SegmentedControl<T extends string>({
   stretch = false,
   scrollable = false,
 }: SegmentedControlProps<T>) {
-  const containerRef = useRef<HTMLDivElement>(null);
+  const { ref: containerRef, edges: scrollEdges, update: updateScrollEdges } = useScrollEdges<HTMLDivElement>(scrollable);
   const optionRefs = useRef(new Map<string, HTMLButtonElement>());
-  const [scrollEdges, setScrollEdges] = useState({ atStart: true, atEnd: true });
-
-  const updateScrollEdges = useCallback(() => {
-    const element = containerRef.current;
-    if (!element || !scrollable) return;
-    setScrollEdges({
-      atStart: element.scrollLeft <= 2,
-      atEnd: element.scrollLeft + element.clientWidth >= element.scrollWidth - 2,
-    });
-  }, [scrollable]);
 
   // tab 模式下整个 tablist 只占一个 Tab 停靠点，方向键在选项间移动。
   // 之前每个选项各自是一个停靠点，一屏十几个分段控件会把键盘用户困在原地。
@@ -197,14 +187,11 @@ export function SegmentedControl<T extends string>({
     const reduceMotion = typeof window.matchMedia === 'function'
       && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     selected?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'nearest', inline: 'nearest' });
+    // 尺寸变化由 useScrollEdges 自己的 ResizeObserver 兜住，这里只需要在
+    // scrollIntoView 之后补一帧。
     const frame = window.requestAnimationFrame(updateScrollEdges);
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateScrollEdges);
-    observer?.observe(element);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      observer?.disconnect();
-    };
-  }, [scrollable, updateScrollEdges, value]);
+    return () => window.cancelAnimationFrame(frame);
+  }, [containerRef, scrollable, updateScrollEdges, value]);
 
   return (
     <div
@@ -219,7 +206,7 @@ export function SegmentedControl<T extends string>({
       className={cx(
         'ui-segmented',
         stretch && 'ui-segmented-stretch',
-        scrollable && 'ui-segmented-scrollable',
+        scrollable && 'ui-segmented-scrollable ui-scroll-hint',
         className,
       )}
     >

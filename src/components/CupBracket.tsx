@@ -1,11 +1,12 @@
 import { editionStorageKey } from '../edition/policy';
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { isDerby, getDerbyName } from '../config/derbies';
 import type { CupFixture, CupRound } from '../types/cup';
 import type { TeamBase, TeamState } from '../types/team';
 import { getTeamName, getTeamShortName, getTierColor, getTierLabel } from '../utils/format';
 import { Icon } from './Icon';
 import TeamBadge from './TeamBadge';
+import { useScrollEdges } from './use-scroll-edges';
 import {
   buildDisplayRounds,
   buildMergedRounds,
@@ -141,7 +142,7 @@ function ClassicBracket({ merged, tb, onClick }: {
   })());
   const focusColumn = championId ? displayRounds.length : activeRoundIndex;
   const [visibleColumn, setVisibleColumn] = useState(focusColumn);
-  const scrollerRef = useRef<HTMLDivElement>(null);
+  const { ref: scrollerRef, edges: scrollEdges, update: updateScrollEdges } = useScrollEdges<HTMLDivElement>();
   const firstRoundTieCount = Math.max(1, displayRounds[0]?.ties.length ?? 1);
   const maxCardHeight = displayRounds.reduce(
     (tallest, round) => Math.max(tallest, tieCardHeight(round)),
@@ -178,7 +179,7 @@ function ClassicBracket({ merged, tb, onClick }: {
       scroller.scrollTop = top;
     }
     setVisibleColumn(index);
-  }, [displayRounds, firstRoundTieCount, rowPitch]);
+  }, [displayRounds, firstRoundTieCount, rowPitch, scrollerRef]);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => scrollToColumn(focusColumn, false));
@@ -191,6 +192,7 @@ function ClassicBracket({ merged, tb, onClick }: {
     const centeredLeft = scroller.scrollLeft + Math.max(0, (scroller.clientWidth - BRACKET_CARD_WIDTH) / 2);
     const index = Math.max(0, Math.min(displayRounds.length, Math.round(centeredLeft / BRACKET_COLUMN_STEP)));
     setVisibleColumn(previous => previous === index ? previous : index);
+    updateScrollEdges();
   };
 
   return (
@@ -221,81 +223,85 @@ function ClassicBracket({ merged, tb, onClick }: {
         </button>
       </div>
 
-      <div
-        ref={scrollerRef}
-        className="cup-bracket-scroll"
-        aria-label="可横向滑动的淘汰赛晋级图"
-        onScroll={handleScroll}
-      >
+      <div className="cup-bracket-scroll-frame">
         <div
-          className="cup-bracket-stage"
-          style={{ width: stageWidth, height: stageHeight }}
-          data-active-round-index={activeRoundIndex}
+          ref={scrollerRef}
+          className="cup-bracket-scroll ui-scroll-hint"
+          data-scroll-start={scrollEdges.atStart}
+          data-scroll-end={scrollEdges.atEnd}
+          aria-label="可横向滑动的淘汰赛晋级图"
+          onScroll={handleScroll}
         >
-          <BracketConnectors
-            rounds={displayRounds}
-            championId={championId}
-            width={stageWidth}
-            height={stageHeight}
-            tieCenter={tieCenter}
-          />
-
-          {displayRounds.map((round, roundIndex) => (
-            <div key={round.key} data-bracket-round={round.label}>
-              <span
-                className="cup-bracket-snap-anchor"
-                style={{ left: roundIndex * BRACKET_COLUMN_STEP, width: BRACKET_CARD_WIDTH }}
-                aria-hidden="true"
-              />
-              <div
-                className="cup-bracket-round-heading"
-                data-current={roundIndex === activeRoundIndex && !championId}
-                style={{ left: roundIndex * BRACKET_COLUMN_STEP, width: BRACKET_CARD_WIDTH }}
-              >
-                <span>{round.label}</span>
-                {round.twoLegged && <small>两回合</small>}
-              </div>
-              {round.ties.map((tie, tieIndex) => (
-                <ClassicTie
-                  key={`${round.key}-${tie.leg1?.id ?? tieIndex}`}
-                  tie={tie}
-                  round={round}
-                  tb={tb}
-                  active={roundIndex === activeRoundIndex && !round.synthetic}
-                  onClick={onClick}
-                  style={{
-                    left: roundIndex * BRACKET_COLUMN_STEP,
-                    top: tieCenter(roundIndex, tieIndex) - tieCardHeight(round) / 2,
-                    width: BRACKET_CARD_WIDTH,
-                    height: tieCardHeight(round),
-                  }}
-                />
-              ))}
-            </div>
-          ))}
-
           <div
-            className="cup-bracket-round-heading cup-bracket-champion-heading"
-            style={{ left: displayRounds.length * BRACKET_COLUMN_STEP, width: BRACKET_CARD_WIDTH }}
+            className="cup-bracket-stage"
+            style={{ width: stageWidth, height: stageHeight }}
+            data-active-round-index={activeRoundIndex}
           >
-            <Icon name="trophy" size={14} />
-            <span>冠军</span>
+            <BracketConnectors
+              rounds={displayRounds}
+              championId={championId}
+              width={stageWidth}
+              height={stageHeight}
+              tieCenter={tieCenter}
+            />
+
+            {displayRounds.map((round, roundIndex) => (
+              <div key={round.key} data-bracket-round={round.label}>
+                <span
+                  className="cup-bracket-snap-anchor"
+                  style={{ left: roundIndex * BRACKET_COLUMN_STEP, width: BRACKET_CARD_WIDTH }}
+                  aria-hidden="true"
+                />
+                <div
+                  className="cup-bracket-round-heading"
+                  data-current={roundIndex === activeRoundIndex && !championId}
+                  style={{ left: roundIndex * BRACKET_COLUMN_STEP, width: BRACKET_CARD_WIDTH }}
+                >
+                  <span>{round.label}</span>
+                  {round.twoLegged && <small>两回合</small>}
+                </div>
+                {round.ties.map((tie, tieIndex) => (
+                  <ClassicTie
+                    key={`${round.key}-${tie.leg1?.id ?? tieIndex}`}
+                    tie={tie}
+                    round={round}
+                    tb={tb}
+                    active={roundIndex === activeRoundIndex && !round.synthetic}
+                    onClick={onClick}
+                    style={{
+                      left: roundIndex * BRACKET_COLUMN_STEP,
+                      top: tieCenter(roundIndex, tieIndex) - tieCardHeight(round) / 2,
+                      width: BRACKET_CARD_WIDTH,
+                      height: tieCardHeight(round),
+                    }}
+                  />
+                ))}
+              </div>
+            ))}
+
+            <div
+              className="cup-bracket-round-heading cup-bracket-champion-heading"
+              style={{ left: displayRounds.length * BRACKET_COLUMN_STEP, width: BRACKET_CARD_WIDTH }}
+            >
+              <Icon name="trophy" size={14} />
+              <span>冠军</span>
+            </div>
+            <span
+              className="cup-bracket-snap-anchor"
+              style={{ left: displayRounds.length * BRACKET_COLUMN_STEP, width: BRACKET_CARD_WIDTH }}
+              aria-hidden="true"
+            />
+            <ChampionCell
+              teamId={championId}
+              tb={tb}
+              style={{
+                left: displayRounds.length * BRACKET_COLUMN_STEP,
+                top: tieCenter(displayRounds.length - 1, 0) - BRACKET_CARD_HEIGHT / 2,
+                width: BRACKET_CARD_WIDTH,
+                height: BRACKET_CARD_HEIGHT,
+              }}
+            />
           </div>
-          <span
-            className="cup-bracket-snap-anchor"
-            style={{ left: displayRounds.length * BRACKET_COLUMN_STEP, width: BRACKET_CARD_WIDTH }}
-            aria-hidden="true"
-          />
-          <ChampionCell
-            teamId={championId}
-            tb={tb}
-            style={{
-              left: displayRounds.length * BRACKET_COLUMN_STEP,
-              top: tieCenter(displayRounds.length - 1, 0) - BRACKET_CARD_HEIGHT / 2,
-              width: BRACKET_CARD_WIDTH,
-              height: BRACKET_CARD_HEIGHT,
-            }}
-          />
         </div>
       </div>
     </div>

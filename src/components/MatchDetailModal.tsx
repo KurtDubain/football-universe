@@ -79,7 +79,7 @@ export default function MatchDetailModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[500] flex items-end sm:items-center justify-center"
+      className="match-detail-overlay fixed inset-0 bg-black/60 backdrop-blur-sm z-[500] flex items-end sm:items-center justify-center"
       onClick={onClose}
     >
       <div
@@ -87,7 +87,7 @@ export default function MatchDetailModal({
         role="dialog"
         aria-modal="true"
         aria-label={result ? '比赛详情' : '赛前预测'}
-        className="relative flex max-h-[calc(100dvh-16px)] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl bg-slate-800 shadow-2xl sm:mx-4 sm:max-h-[90vh] sm:rounded-2xl"
+        className="match-detail-panel relative flex max-h-full w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl bg-slate-800 shadow-2xl sm:mx-4 sm:max-h-[90vh] sm:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* 关闭键放在滚动容器之外的固定头部：原来的 position: sticky 没有设任何 inset，

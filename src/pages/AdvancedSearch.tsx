@@ -15,6 +15,7 @@ import {
 } from '../engine/search/query-engine';
 import { formatMarketValue } from '../engine/economy/market-value';
 import { SegmentedControl } from '../components/ui';
+import { useScrollEdges } from '../components/use-scroll-edges';
 
 /** Remove one value from an optional multi-select filter, collapsing empties to undefined. */
 function dropValue<T>(list: T[] | undefined, value: T): T[] | undefined {
@@ -51,6 +52,9 @@ export default function AdvancedSearch() {
   const [teamFilter, setTeamFilter] = useUiSessionState<TeamFilters>('ui.search.teamFilter', {});
   const [playerFilter, setPlayerFilter] = useUiSessionState<PlayerFilters>('ui.search.playerFilter', {});
   const [coachFilter, setCoachFilter] = useUiSessionState<CoachFilters>('ui.search.coachFilter', {});
+  // 结果表在窄屏上会被挤到队名一列只剩 30px 宽（实测 320 宽），改成横向滚动 +
+  // 边缘渐隐；entity 变化时内容整体换掉，要重新观察一次。
+  const { ref: resultsRef, edges: resultEdges, update: updateResultEdges } = useScrollEdges<HTMLDivElement>(true, entity);
 
   const results = useMemo(() => {
     if (!world) return [];
@@ -323,7 +327,13 @@ export default function AdvancedSearch() {
 
       {/* Results */}
       <div className="bg-slate-800 rounded-xl border border-slate-700/60 overflow-hidden">
-        <div className="overflow-x-auto">
+        <div
+          ref={resultsRef}
+          className="ui-scroll-hint overflow-x-auto"
+          data-scroll-start={resultEdges.atStart}
+          data-scroll-end={resultEdges.atEnd}
+          onScroll={updateResultEdges}
+        >
           {entity === 'team' && <TeamResults rows={results as TeamSearchResult[]} world={world} />}
           {entity === 'player' && <PlayerResults rows={results as PlayerSearchResult[]} world={world} />}
           {entity === 'coach' && <CoachResults rows={results as CoachSearchResult[]} />}
@@ -431,7 +441,7 @@ function NumberInput({ label, value, onChange }: { label: string; value?: number
 function TeamResults({ rows, world }: { rows: TeamSearchResult[]; world: NonNullable<ReturnType<typeof useGameStore.getState>['world']> }) {
   if (rows.length === 0) return <EmptyState />;
   return (
-    <table className="w-full text-sm">
+    <table className="w-full min-w-max text-sm">
       <thead>
         <tr className="text-xs text-slate-400 border-b border-slate-700">
           <th className="px-3 py-2 text-left">球队</th>
@@ -447,7 +457,7 @@ function TeamResults({ rows, world }: { rows: TeamSearchResult[]; world: NonNull
         {rows.map((r) => (
           <tr key={r.teamId} className="border-t border-slate-700/40 hover:bg-slate-700/20">
             <td className="px-3 py-2">
-              <Link to={`/team/${r.teamId}`} className="flex items-center gap-1.5 text-slate-200 hover:text-blue-300">
+              <Link to={`/team/${r.teamId}`} className="flex min-h-6 items-center gap-1.5 text-slate-200 hover:text-blue-300">
                 <span className="w-2 h-2 rounded-full" style={{ backgroundColor: world.teamBases[r.teamId]?.color ?? '#666' }} />
                 {r.name}
               </Link>
@@ -468,7 +478,7 @@ function TeamResults({ rows, world }: { rows: TeamSearchResult[]; world: NonNull
 function PlayerResults({ rows, world }: { rows: PlayerSearchResult[]; world: NonNullable<ReturnType<typeof useGameStore.getState>['world']> }) {
   if (rows.length === 0) return <EmptyState />;
   return (
-    <table className="w-full text-sm">
+    <table className="w-full min-w-max text-sm">
       <thead>
         <tr className="text-xs text-slate-400 border-b border-slate-700">
           <th className="px-3 py-2 text-left">球员</th>
@@ -485,12 +495,12 @@ function PlayerResults({ rows, world }: { rows: PlayerSearchResult[]; world: Non
         {rows.slice(0, 100).map((r) => (
           <tr key={r.playerId} className="border-t border-slate-700/40 hover:bg-slate-700/20">
             <td className="px-3 py-2">
-              <Link to={`/player/${r.playerId}`} className="text-slate-200 hover:text-blue-300">
+              <Link to={`/player/${r.playerId}`} className="flex min-h-6 items-center text-slate-200 hover:text-blue-300">
                 {r.playerName}
               </Link>
             </td>
             <td className="px-3 py-2">
-              <Link to={`/team/${r.teamId}`} className="flex items-center gap-1.5 text-slate-400 text-xs hover:text-blue-300">
+              <Link to={`/team/${r.teamId}`} className="flex min-h-6 items-center gap-1.5 text-slate-400 text-xs hover:text-blue-300">
                 <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: world.teamBases[r.teamId]?.color ?? '#666' }} />
                 {r.teamName}
               </Link>
@@ -514,7 +524,7 @@ function PlayerResults({ rows, world }: { rows: PlayerSearchResult[]; world: Non
 function CoachResults({ rows }: { rows: CoachSearchResult[] }) {
   if (rows.length === 0) return <EmptyState />;
   return (
-    <table className="w-full text-sm">
+    <table className="w-full min-w-max text-sm">
       <thead>
         <tr className="text-xs text-slate-400 border-b border-slate-700">
           <th className="px-3 py-2 text-left">教练</th>
@@ -529,7 +539,7 @@ function CoachResults({ rows }: { rows: CoachSearchResult[] }) {
         {rows.map((r) => (
           <tr key={r.coachId} className="border-t border-slate-700/40 hover:bg-slate-700/20">
             <td className="px-3 py-2">
-              <Link to={`/coach/${r.coachId}`} className="text-slate-200 hover:text-blue-300">
+              <Link to={`/coach/${r.coachId}`} className="flex min-h-6 items-center text-slate-200 hover:text-blue-300">
                 {r.coachName}
               </Link>
             </td>
@@ -539,7 +549,7 @@ function CoachResults({ rows }: { rows: CoachSearchResult[] }) {
             <td className="px-3 py-2 text-right text-slate-400">{r.teamsManaged}支</td>
             <td className="px-3 py-2 text-slate-400 text-xs">
               {r.currentTeamId ? (
-                <Link to={`/team/${r.currentTeamId}`} className="hover:text-blue-300">{r.currentTeamName}</Link>
+                <Link to={`/team/${r.currentTeamId}`} className="inline-flex min-h-6 items-center hover:text-blue-300">{r.currentTeamName}</Link>
               ) : <span className="text-slate-600">无业</span>}
             </td>
           </tr>
