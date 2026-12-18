@@ -38,6 +38,26 @@ export function formatWinnerPerspectiveScore(result: MatchResult, winnerIsHome: 
 
 // ── Orchestration function ──────────────────────────────────────
 
+/**
+ * Share of a team's own league fixtures already played, 0-1.
+ *
+ * Every league is a double round-robin — sixteen clubs play 30 rounds, eight
+ * play 14 — so the denominator is `(table.length - 1) * 2`. A team missing
+ * from its table (or a caller that passed none) reports a season already under
+ * way, which keeps the old behaviour of no grace period rather than
+ * protecting a coach forever.
+ */
+function leagueProgress(
+  teamId: string,
+  level: 1 | 2 | 3,
+  tables: Record<1 | 2 | 3, StandingEntry[]>,
+): number {
+  const table = tables[level] ?? [];
+  const row = table.find(entry => entry.teamId === teamId);
+  if (!row || table.length < 2) return 1;
+  return Math.min(1, row.played / ((table.length - 1) * 2));
+}
+
 export function runPostMatchProcessing(
   world: GameWorld,
   results: MatchResult[],
@@ -51,8 +71,8 @@ export function runPostMatchProcessing(
   windowIndex: number,
   rng: SeededRNG,
   league1Standings: StandingEntry[],
-  _league2Standings: StandingEntry[],
-  _league3Standings: StandingEntry[],
+  league2Standings: StandingEntry[],
+  league3Standings: StandingEntry[],
   seasonState: SeasonState,
 ): PostMatchResult {
   const news: NewsItem[] = [];
@@ -84,6 +104,13 @@ export function runPostMatchProcessing(
     let shouldFire = false;
     let fireResult: ReturnType<typeof updateCoachPressure> | null = null;
 
+    const seasonProgress = leagueProgress(teamId, state.leagueLevel, {
+      1: league1Standings,
+      2: league2Standings,
+      3: league3Standings,
+    });
+    const coachBase = world.coachBases[coachId];
+
     for (const teamResult of teamResults) {
       // Check for cup elimination
       const isCupElimination =
@@ -97,6 +124,7 @@ export function runPostMatchProcessing(
         teamBase,
         teamStates[teamId].recentForm,
         isCupElimination,
+        { seasonProgress, coachBase },
       );
 
       currentPressure = pressureUpdate.newPressure;

@@ -1,4 +1,5 @@
 import { TeamBase } from '../../types/team';
+import { CoachBase } from '../../types/coach';
 import { MatchResult } from '../../types/match';
 import { BALANCE } from '../../config/balance';
 
@@ -8,6 +9,20 @@ export interface PressureUpdate {
   fireReason: string | null;
 }
 
+/** What the pressure step needs to know beyond the match itself. */
+export interface PressureContext {
+  /**
+   * Share of this team's own league fixtures already played, 0-1. The board
+   * does not sack anyone before `BALANCE.COACH_GRACE_PROGRESS`.
+   */
+  seasonProgress: number;
+  /**
+   * The coach in charge. `pressureResistance` scales how fast pressure
+   * rises; omitting it leaves pressure untouched.
+   */
+  coachBase?: Pick<CoachBase, 'pressureResistance'>;
+}
+
 export function updateCoachPressure(
   currentPressure: number,
   result: MatchResult,
@@ -15,6 +30,7 @@ export function updateCoachPressure(
   teamBase: TeamBase,
   recentForm: ('W' | 'D' | 'L')[],
   isCupElimination: boolean,
+  context: PressureContext,
 ): PressureUpdate {
   const isHome = result.homeTeamId === teamId;
   const goalsFor = isHome
@@ -44,15 +60,26 @@ export function updateCoachPressure(
     pressureChange += 3;
   }
 
-  // Consecutive losses: only compounds at 5+ (was 4+)
+  // Consecutive losses: a collapse accelerates the climb. This never fires on
+  // its own — it only makes the pressure threshold arrive sooner.
   const consecutiveLosses = countConsecutiveLosses(recentForm);
-  if (consecutiveLosses >= 5) {
-    pressureChange += (consecutiveLosses - 4) * 2;
-  }
+  const streakExtra = BALANCE.LOSS_STREAK_PRESSURE[
+    Math.min(consecutiveLosses, BALANCE.LOSS_STREAK_PRESSURE.length - 1)
+  ];
+  pressureChange += streakExtra ?? 0;
 
   // Elite teams multiply pressure increases (but less aggressively)
   if (teamBase.expectation >= 4 && pressureChange > 0) {
     pressureChange = Math.round(pressureChange * BALANCE.ELITE_TEAM_PRESSURE_MULT);
+  }
+
+  // Pressure resistance belongs to the coach, so it applies after the club's
+  // own multiplier and only to pressure that goes up — a coach who absorbs
+  // a bad run still gets the full relief of a good one.
+  if (pressureChange > 0 && context.coachBase) {
+    const resistance = context.coachBase.pressureResistance ?? 50;
+    const factor = 1 - ((resistance - 50) / 100) * BALANCE.PRESSURE_RESISTANCE_SCALE;
+    pressureChange = Math.round(pressureChange * factor * 10) / 10;
   }
 
   // Natural pressure decay: pressure slowly decreases even without wins
@@ -65,7 +92,7 @@ export function updateCoachPressure(
 
   const newPressure = clampPressure(currentPressure + pressureChange + decay);
 
-  const fireCheck = shouldFireCoach(newPressure, teamBase, recentForm, 1);
+  const fireCheck = shouldFireCoach(newPressure, teamBase, recentForm, context.seasonProgress);
   return {
     newPressure,
     shouldFire: fireCheck.fire,
@@ -79,12 +106,16 @@ export function shouldFireCoach(
   recentForm: ('W' | 'D' | 'L')[],
   seasonProgress: number,
 ): { fire: boolean; reason: string } {
-  // Extended grace period: first 20% of season (was 10%)
-  if (seasonProgress < 0.2) {
+  // Grace period: the board does not sack anyone in the opening stretch of a
+  // season, however the pressure looks.
+  if (seasonProgress < BALANCE.COACH_GRACE_PROGRESS) {
     return { fire: false, reason: '' };
   }
 
-  // 6+ consecutive losses triggers immediate firing (was 5)
+  // 6+ consecutive losses triggers immediate firing (was 5). `recentForm`
+  // keeps the last five results, so this branch cannot fire today — it is the
+  // guard for the day the form window grows, and the streak ramp above is what
+  // actually makes a collapse expensive.
   const consecutiveLosses = countConsecutiveLosses(recentForm);
   if (consecutiveLosses >= 6) {
     return {
@@ -99,9 +130,14 @@ export function shouldFireCoach(
     : BALANCE.FIRING_THRESHOLD; // 80
 
   if (pressure >= threshold) {
+    // A collapse is the usual way to get here, so say so: the reason string is
+    // what the chronicle and the team page show, and "pressure too high" alone
+    // hides the run that caused it.
+    const streak = countConsecutiveLosses(recentForm);
+    const cause = streak >= 3 ? `${streak}连败后` : '';
     return {
       fire: true,
-      reason: `执教压力过大 (${pressure}/${threshold})`,
+      reason: `${cause}执教压力过大 (${pressure}/${threshold})`,
     };
   }
 

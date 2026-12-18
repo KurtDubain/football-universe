@@ -227,7 +227,7 @@ export default function CoachDetail() {
         <div className="bg-[var(--surface-panel)] rounded-lg border border-slate-700/60 p-4">
           <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">特质</h3>
           <div className="space-y-2.5">
-            <TraitBar label="抗压能力" value={base.pressureResistance} max={100} />
+            <TraitBar label="抗压能力" value={base.pressureResistance} max={100} hint="决定压力上涨的快慢：50 为基准，越高涨得越慢（最多慢三成），不影响解压" />
             <TraitBar label="冒险倾向" value={base.riskBias + 10} max={20} bipolar />
             <TraitBar label="稳定性" value={base.stabilityBuff + 5} max={15} />
           </div>
@@ -440,7 +440,7 @@ export default function CoachDetail() {
   );
 }
 
-function TraitBar({ label, value, max, bipolar }: { label: string; value: number; max: number; bipolar?: boolean }) {
+function TraitBar({ label, value, max, bipolar, hint }: { label: string; value: number; max: number; bipolar?: boolean; hint?: string }) {
   const pct = Math.max(0, Math.min(100, (value / max) * 100));
   const color = bipolar
     ? (value > max / 2 + 2 ? 'bg-red-500' : value < max / 2 - 2 ? 'bg-blue-500' : 'bg-slate-400')
@@ -455,6 +455,7 @@ function TraitBar({ label, value, max, bipolar }: { label: string; value: number
       <div className="w-full h-1.5 bg-slate-700 rounded-full overflow-hidden">
         <div className={`h-full rounded-full ${color}`} style={{ width: `${pct}%` }} />
       </div>
+      {hint && <div className="text-[10px] text-slate-500 mt-1">{hint}</div>}
     </div>
   );
 }

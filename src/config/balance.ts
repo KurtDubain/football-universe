@@ -45,6 +45,28 @@ export const BALANCE = {
   DRAW_PRESSURE_INCREASE: 1,
   FIRING_THRESHOLD: 80,
   ELITE_TEAM_PRESSURE_MULT: 1.2,
+  /**
+   * The board does not sack anyone before this share of the team's own league
+   * fixtures has been played. It used to be hard-coded at 0.2 inside
+   * shouldFireCoach while the only caller passed `seasonProgress = 1`, so the
+   * grace period never applied to anyone.
+   */
+  COACH_GRACE_PROGRESS: 0.2,
+  /**
+   * How hard `pressureResistance` (0-100, centred on 50) bends pressure that
+   * goes up: factor = 1 - (resistance - 50) / 100 * this. 0.6 is the ±30%
+   * band the design allows; resistance never touches pressure relief.
+   */
+  PRESSURE_RESISTANCE_SCALE: 0.6,
+  /**
+   * Extra pressure per consecutive-loss streak, indexed by streak length.
+   * The old rule was `(n - 4) * 2` from five losses on, which is +2 at the
+   * only reachable length; this ramps 3 → +1, 4 → +3, 5 → +6 instead, so a
+   * collapse pushes the coach over the pressure threshold rather than firing
+   * him on a hard rule. `recentForm` keeps the last five results, so index 5
+   * is the longest streak the save can hold today.
+   */
+  LOSS_STREAK_PRESSURE: [0, 0, 0, 1, 3, 6],
 
   // world cup cycle
   WORLD_CUP_INTERVAL: 4,
