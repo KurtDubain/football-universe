@@ -134,7 +134,8 @@ export function pickReplacement(
     const career: CareerEntry = {
       teamId,
       teamName: team.name,
-      fromSeason: seasonNumber,
+      // Appointed after this season is archived, so the tenure starts next season.
+      fromSeason: seasonNumber + 1,
       toSeason: null,
       fired: false,
       trophies: [],
@@ -161,7 +162,8 @@ export function pickReplacement(
   const career: CareerEntry = {
     teamId,
     teamName: team.name,
-    fromSeason: seasonNumber,
+    // Same numbering as the candidate path: the tenure starts next season.
+    fromSeason: seasonNumber + 1,
     toSeason: null,
     fired: false,
     trophies: [],

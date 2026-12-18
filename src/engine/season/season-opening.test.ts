@@ -211,6 +211,32 @@ describe('season opening window', () => {
     }
   });
 
+  it('counts only the handovers that happened between the seasons', () => {
+    const world = playOneSeason(SEED);
+    const honor = world.honorHistory.find(row => row.seasonNumber === 1)!;
+    const teamId = Object.keys(world.teamBases)[0];
+    const teamName = world.teamBases[teamId].name;
+    const count = () => {
+      const item = buildSeasonOpening(world).storylines.find(entry => entry.key === 'coach-changes');
+      return item ? Number(item.title.match(/\d+/)?.[0]) : 0;
+    };
+    const baseline = count();
+
+    // A sacking from the season itself: the successor took over during season 1.
+    world.coachCareers['test-in-season'] = [
+      { teamId, teamName, fromSeason: 1, toSeason: null, fired: false, trophies: [] },
+    ];
+    honor.coachChanges.push({ teamId, oldCoachId: 'test-old', newCoachId: 'test-in-season', reason: '管理层决定' });
+    expect(count()).toBe(baseline);
+
+    // An offseason handover: the successor only starts coaching in season 2.
+    world.coachCareers['test-offseason'] = [
+      { teamId, teamName, fromSeason: 2, toSeason: null, fired: false, trophies: [] },
+    ];
+    honor.coachChanges.push({ teamId, oldCoachId: 'test-old', newCoachId: 'test-offseason', reason: '合同到期' });
+    expect(count()).toBe(baseline + 1);
+  });
+
   it('stays readable from any window, not only the opening one', () => {
     let world = initializeGameWorld(SEED);
     for (let step = 0; step < 5; step++) world = executeCurrentWindow(world).world;

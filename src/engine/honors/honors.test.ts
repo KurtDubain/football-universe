@@ -128,6 +128,14 @@ describe('league title attribution', () => {
     expect(result.coachCareers[coachId].at(-1)?.trophies).toContainEqual(trophy);
     expect(result.coachRetirementHistory.find(r => r.id === coachId)?.trophies).toContainEqual(trophy);
     expect((result.teamSeasonRecords[champions[2]].at(-1) as SeasonRecord).coachId).toBe(coachId);
+    // The honor record is built after the season-end replacements, so the
+    // retirement handover is part of the archived season, and the successor
+    // only starts coaching in the next one.
+    const handover = result.honorHistory.at(-1)!.coachChanges.find(change => change.oldCoachId === coachId);
+    expect(handover).toMatchObject({ teamId: champions[2], reason: '退休换帅' });
+    expect(result.coachCareers[handover!.newCoachId].at(-1)).toMatchObject({
+      teamId: champions[2], fromSeason: 2, toSeason: null, fired: false,
+    });
     expect(repairLeagueHonors(result).world).toBe(result);
   }, 15000);
 });

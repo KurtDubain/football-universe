@@ -333,26 +333,8 @@ export function handleSeasonEnd(world: GameWorld, options?: { favoriteTeamIds?: 
     else if (currentLevel > playedLevel) actualRelegated.push({ teamId, from: playedLevel, to: currentLevel });
   }
 
-  // Create honor record
-  const worldCupHostId = world.worldCupEditions?.find(
-    edition => edition.seasonNumber === seasonNumber,
-  )?.hostTeamId;
-  const honor = {
-    ...createHonorRecord(
-    seasonNumber,
-    league1Champion,
-    league2Champion,
-    league3Champion,
-    leagueCupWinner,
-    superCupWinner,
-    worldCupWinner,
-    actualPromoted,
-    actualRelegated,
-    coachChangesThisSeason,
-    ),
-    ...(worldCupHostId ? { worldCupHostId } : {}),
-  };
-  const honorHistory = [...world.honorHistory, honor];
+  // The honor record is created further down, after every season-end coach
+  // change has been logged — see "Honor record" below.
 
   // Generate trophies for all teams
   const teamTrophies = { ...world.teamTrophies };
@@ -1110,16 +1092,6 @@ export function handleSeasonEnd(world: GameWorld, options?: { favoriteTeamIds?: 
     });
   }
 
-  // Coach changes summary (uses the count BEFORE season-end logic adds more)
-  if (coachChangesThisSeason.length > 0) {
-    news.push({
-      id: createNewsId(seasonNumber, windowIndex, 'coach-summary'),
-      seasonNumber, windowIndex, type: 'coach_fired',
-      title: `本赛季共有 ${coachChangesThisSeason.length} 次换帅`,
-      description: coachChangesThisSeason.map(c => `${world.teamBases[c.teamId]?.name}`).join('、') + ' 更换了教练。',
-    });
-  }
-
   // Create season records for all teams
   const teamSeasonRecords = { ...world.teamSeasonRecords };
   const allStandings: Record<number, StandingEntry[]> = {
@@ -1328,7 +1300,11 @@ export function handleSeasonEnd(world: GameWorld, options?: { favoriteTeamIds?: 
       careerList[careerList.length - 1] = { ...careerList[careerList.length - 1], toSeason: seasonNumber, fired: false };
     }
     coachCareers[coachId] = careerList;
-    coachCareers[firingResult.newCoachId] = [...(coachCareers[firingResult.newCoachId] ?? []), firingResult.newCareerEntry];
+    // Appointed after this season is archived, so the tenure starts next season.
+    coachCareers[firingResult.newCoachId] = [
+      ...(coachCareers[firingResult.newCoachId] ?? []),
+      { ...firingResult.newCareerEntry, fromSeason: seasonNumber + 1 },
+    ];
 
     const coachName = coach.name;
     const newCoach = coachBases[firingResult.newCoachId];
@@ -1397,7 +1373,11 @@ export function handleSeasonEnd(world: GameWorld, options?: { favoriteTeamIds?: 
         careerList[careerList.length - 1] = { ...careerList[careerList.length - 1], toSeason: seasonNumber, fired: false };
       }
       coachCareers[coachId] = careerList;
-      coachCareers[firingResult.newCoachId] = [...(coachCareers[firingResult.newCoachId] ?? []), firingResult.newCareerEntry];
+      // Same numbering as the voluntary-departure path above.
+      coachCareers[firingResult.newCoachId] = [
+        ...(coachCareers[firingResult.newCoachId] ?? []),
+        { ...firingResult.newCareerEntry, fromSeason: seasonNumber + 1 },
+      ];
 
       const coachName = coachBases[coachId]?.name ?? coachId;
       const newName = coachBases[firingResult.newCoachId]?.name ?? firingResult.newCoachId;
@@ -1410,6 +1390,43 @@ export function handleSeasonEnd(world: GameWorld, options?: { favoriteTeamIds?: 
       coachChangesThisSeason.push({ teamId, oldCoachId: coachId, newCoachId: firingResult.newCoachId, reason: '合同到期' });
     }
   }
+
+  // ── Honor record ────────────────────────────────────────────
+  // Created here rather than next to the champions: the retirement,
+  // voluntary-departure and contract-expiry replacements above all land in
+  // `coachChangesThisSeason` after the champions are known, and the array is
+  // reset when the next season initialises. Building the record earlier
+  // dropped all three, so the chronicle only ever saw in-season firings.
+  if (coachChangesThisSeason.length > 0) {
+    // Same reason as the honor record below: the count has to be read after
+    // every season-end replacement, otherwise the news and the chronicle
+    // disagree about the same season.
+    news.push({
+      id: createNewsId(seasonNumber, windowIndex, 'coach-summary'),
+      seasonNumber, windowIndex, type: 'coach_fired',
+      title: `本赛季共有 ${coachChangesThisSeason.length} 次换帅`,
+      description: coachChangesThisSeason.map(c => `${world.teamBases[c.teamId]?.name}`).join('、') + ' 更换了教练。',
+    });
+  }
+  const worldCupHostId = world.worldCupEditions?.find(
+    edition => edition.seasonNumber === seasonNumber,
+  )?.hostTeamId;
+  const honor = {
+    ...createHonorRecord(
+    seasonNumber,
+    league1Champion,
+    league2Champion,
+    league3Champion,
+    leagueCupWinner,
+    superCupWinner,
+    worldCupWinner,
+    actualPromoted,
+    actualRelegated,
+    coachChangesThisSeason,
+    ),
+    ...(worldCupHostId ? { worldCupHostId } : {}),
+  };
+  const honorHistory = [...world.honorHistory, honor];
 
   // ── Check achievements ──────────────────────────────────────
   let achievements = [...(world.achievements ?? [])];

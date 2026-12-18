@@ -71,7 +71,7 @@ export default function CoachDetail() {
     { label: '士气', value: base.moraleBuff, desc: '影响球队士气恢复' },
     { label: '联赛', value: base.leagueBuff, desc: '联赛比赛加成' },
     { label: '杯赛', value: base.cupBuff, desc: '杯赛比赛加成' },
-    { label: '稳定', value: base.stabilityBuff, desc: '影响球队发挥稳定性' },
+    { label: '稳定', value: base.stabilityBuff, desc: '影响俱乐部青训路线' },
   ];
 
   return (

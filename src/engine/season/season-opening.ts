@@ -247,7 +247,16 @@ function buildStorylines(
     });
   }
 
-  const changes = previous?.coachChanges ?? [];
+  // Only the handovers that happened between the two seasons belong in an
+  // offseason read. The archived season also holds the sackings from the
+  // season itself, and those are not offseason news; the successor's career
+  // entry says which is which, because an offseason hire only starts
+  // coaching in this season.
+  const changes = (previous?.coachChanges ?? []).filter(change => (
+    (world.coachCareers[change.newCoachId] ?? []).some(entry => (
+      entry.teamId === change.teamId && entry.fromSeason === season
+    ))
+  ));
   if (changes.length > 0) {
     items.push({
       key: 'coach-changes',

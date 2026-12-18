@@ -5,6 +5,7 @@ import { formatLeagueTransition, getTeamName, getTeamShortName, getCoachName, fo
 import type { GameWorld, MatchHistoryEntry } from '../engine/season/season-manager';
 import type { TeamBase, SeasonRecord } from '../types/team';
 import { SegmentedControl } from '../components/ui';
+import { COACH_CHANGE_CALM_MAX, COACH_CHANGE_TURBULENT_MIN } from '../config/coach-change-narrative';
 import SeasonAwardsBlock from '../components/SeasonAwardsBlock';
 import WorldProgressEmptyState from '../components/WorldProgressEmptyState';
 import {
@@ -386,10 +387,10 @@ function SeasonDetail({ world, seasonNumber, onBack }: { world: GameWorld; seaso
     paragraphs.push(`防守端，${getTeamName(bestDefense.teamId, tb)}铸就钢铁防线，全赛季仅失${bestDefense.leagueGA}球，令所有对手闻风丧胆。`);
   }
 
-  if (honor.coachChanges.length >= 4) {
+  if (honor.coachChanges.length >= COACH_CHANGE_TURBULENT_MIN) {
     paragraphs.push(`教练席上风波不断，${honor.coachChanges.length}次换帅让人目不暇接，多支球队的赛季因此陷入动荡。`);
-  } else if (honor.coachChanges.length >= 1 && honor.coachChanges.length <= 2) {
-    paragraphs.push(`教练队伍相对稳定，赛季全程仅发生了${honor.coachChanges.length}次换帅。`);
+  } else if (honor.coachChanges.length >= 1 && honor.coachChanges.length <= COACH_CHANGE_CALM_MAX) {
+    paragraphs.push(`教练队伍相对稳定，赛季全程共发生${honor.coachChanges.length}次换帅，低于联赛常态。`);
   }
 
   if (honor.worldCupWinner) {
@@ -644,7 +645,7 @@ function AllSeasonsNarrative({ world, onSelectSeason }: { world: GameWorld; onSe
       sentences.push(`环球冠军杯由${getTeamName(honor.worldCupWinner, tb)}捧得`);
     }
 
-    if (honor.coachChanges.length >= 4) {
+    if (honor.coachChanges.length >= COACH_CHANGE_TURBULENT_MIN) {
       sentences.push(`赛季全程换帅${honor.coachChanges.length}次`);
     }
 

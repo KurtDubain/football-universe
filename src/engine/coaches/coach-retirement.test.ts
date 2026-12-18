@@ -300,7 +300,8 @@ describe('pickReplacement — pool consumption (A3)', () => {
     expect(r!.state.currentTeamId).toBe('t1');
     expect(r!.state.isUnemployed).toBe(false);
     expect(r!.career.teamId).toBe('t1');
-    expect(r!.career.fromSeason).toBe(5);
+    // Appointed after season 5 is archived, so the tenure starts in season 6.
+    expect(r!.career.fromSeason).toBe(6);
     expect(r!.career.toSeason).toBeNull();
   });
 

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { GameWorld } from '../engine/season/season-manager';
 import type { SeasonRecord, TeamBase } from '../types/team';
+import { COACH_CHANGE_TURBULENT_MIN } from '../config/coach-change-narrative';
 import {
   cnRoundLabel,
   archivedStoryConclusion,
@@ -161,7 +162,7 @@ export default function SeasonReview({ world, seasonNumber }: Props) {
     if (bestDefense && bestDefense.leagueGA <= 15) {
       sentences.push(`防守端，${getTeamName(bestDefense.teamId, tb)}铸就钢铁防线，全赛季仅失${bestDefense.leagueGA}球，令对手闻风丧胆。`);
     }
-    if (honor.coachChanges.length >= 4) {
+    if (honor.coachChanges.length >= COACH_CHANGE_TURBULENT_MIN) {
       sentences.push(`教练席上风波不断，全赛季${honor.coachChanges.length}次换帅让人目不暇接。`);
     }
     const cupWins = [honor.leagueCupWinner, honor.superCupWinner, honor.worldCupWinner].filter(Boolean);

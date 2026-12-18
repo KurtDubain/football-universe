@@ -27,7 +27,21 @@ export const PRODUCTION_PERFORMANCE_BUDGETS = {
     // Splitting the tag tables out would mean the simulator awaiting an
     // import mid-match, which buys back 11 KB at the cost of an engine change
     // and a fetch before the first advance.
-    bytes: 515_000,
+    //
+    // 515,000 → 517,000 raw for v4.90.0, gzip cap unchanged. The old-save
+    // coach-record backfill (src/engine/honors/backfill-coach-records.ts) runs
+    // inside validateCurrentWorld, which zustand persist calls synchronously
+    // while rehydrating, so it has no lazy boundary to sit behind any more
+    // than repairLeagueHonors does — it lands in the game-store chunk.
+    // Measured on the audit build: game-store 65,052 → 66,606 bytes (gzip
+    // 19,925 → 20,465) and initial JS 513,990 → 515,544 raw / 174,260 →
+    // 174,802 gzipped, against a cap that had 1,010 bytes of headroom left.
+    // Entry JS does not move (194,443 raw / 61,434 gzipped) and the gzip cap
+    // still clears by 1,198, so the first script the browser parses is
+    // unchanged. Running the backfill after hydration instead would show one
+    // frame of un-repaired tenures and honour records on every load, which is
+    // a worse trade than 544 bytes.
+    bytes: 517_000,
     gzipBytes: 176_000,
   },
   css: {

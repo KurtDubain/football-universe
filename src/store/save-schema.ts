@@ -5,6 +5,7 @@ import { EDITION, PRESET_ID } from '../edition/policy';
 import type { PersistStorage, StateStorage, StorageValue } from 'zustand/middleware';
 import type { GameWorld } from '../engine/season/season-manager';
 import { repairLeagueHonors } from '../engine/honors/repair-league-honors';
+import { backfillCoachRecords } from '../engine/honors/backfill-coach-records';
 import { parseCustomTeams } from '../engine/validation/custom-teams';
 import { isNeutralVenueFixture } from '../engine/competitions/venue-policy';
 import {
@@ -988,7 +989,7 @@ function validateCurrentWorld(world: JsonRecord): GameWorld {
   }
 
   normalizeLegacyTeamPresentation(world);
-  return repairLeagueHonors(world as unknown as GameWorld);
+  return backfillCoachRecords(repairLeagueHonors(world as unknown as GameWorld));
 }
 
 function parseCurrentSaveJSON(text: string): unknown {
