@@ -42,6 +42,25 @@ class AudioMock {
   }
 }
 
+/** The rejection a browser sends when it holds audio back for want of a gesture. */
+function autoplayBlock(): Error {
+  return Object.assign(new Error('play() failed because the user did not interact'), { name: 'NotAllowedError' });
+}
+
+/** The rejection a browser sends when a pending play() is interrupted by a stop. */
+function abortError(): Error {
+  return Object.assign(new Error('The play() request was interrupted'), { name: 'AbortError' });
+}
+
+/** Collect the music states the module reports while a test runs. */
+function recordMusicStates(): string[] {
+  const states: string[] = [];
+  window.addEventListener('football-ambient-music', event => {
+    states.push((event as CustomEvent<{ state: string }>).detail.state);
+  });
+  return states;
+}
+
 describe('ambient tournament music', () => {
   beforeEach(() => {
     stopAmbientMusic();
@@ -53,7 +72,7 @@ describe('ambient tournament music', () => {
 
   it('plays the looping World Cup theme at its mastered default level', async () => {
     const lease = startAmbientMusic('world_cup', 'cup-page');
-    expect(await lease.started).toBe(true);
+    expect(await lease.started).toBe('started');
     expect(AudioMock.instances).toHaveLength(1);
     expect(AudioMock.instances[0].loop).toBe(true);
     expect(AudioMock.instances[0].volume).toBeCloseTo(0.53);
@@ -72,7 +91,7 @@ describe('ambient tournament music', () => {
     }
 
     const lease = startAmbientMusic('southern_cup', 'regional-page');
-    expect(await lease.started).toBe(true);
+    expect(await lease.started).toBe('started');
     expect(AudioMock.instances[0].volume).toBeCloseTo(0.39);
     lease.stop();
   });
@@ -83,7 +102,7 @@ describe('ambient tournament music', () => {
     expect(AMBIENT_MUSIC_TRACKS.league_season.rotate).toBe(true);
 
     const lease = startAmbientMusic('league_season', 'bed');
-    expect(await lease.started).toBe(true);
+    expect(await lease.started).toBe('started');
     const first = AudioMock.instances[0];
     expect(pool).toContain(first.src);
     expect(first.loop).toBe(false);
@@ -106,7 +125,7 @@ describe('ambient tournament music', () => {
     }
 
     const lease = startAmbientMusic('season_closing', 'ceremony-page');
-    expect(await lease.started).toBe(true);
+    expect(await lease.started).toBe('started');
     AudioMock.instances[0].end();
     expect(AudioMock.instances).toHaveLength(1);
     lease.stop();
@@ -117,7 +136,7 @@ describe('ambient tournament music', () => {
     expect(AMBIENT_MUSIC_TRACKS.world_cup_champion.loop).toBe(false);
 
     const lease = startAmbientMusic('world_cup_final', 'world-cup-page');
-    expect(await lease.started).toBe(true);
+    expect(await lease.started).toBe('started');
     expect(AudioMock.instances[0].loop).toBe(true);
     lease.stop();
   });
@@ -144,7 +163,7 @@ describe('ambient tournament music', () => {
     const page = startAmbientMusic('world_cup', 'cup-page');
     await page.started;
     const final = startAmbientMusic('world_cup_final', 'match-final');
-    expect(await final.started).toBe(true);
+    expect(await final.started).toBe('started');
     expect(AudioMock.instances[0].pause).toHaveBeenCalledTimes(1);
     expect(AudioMock.instances[1].volume).toBeCloseTo(0.26);
     page.stop();
@@ -156,7 +175,7 @@ describe('ambient tournament music', () => {
     vi.useFakeTimers();
     try {
       const page = startAmbientMusic('league_cup', 'director', { fadeInMs: 100 });
-      expect(await page.started).toBe(true);
+      expect(await page.started).toBe('started');
       expect(AudioMock.instances[0].volume).toBe(0);
       vi.advanceTimersByTime(125);
       expect(AudioMock.instances[0].volume).toBeCloseTo(AMBIENT_MUSIC_TRACKS.league_cup.gain);
@@ -165,7 +184,7 @@ describe('ambient tournament music', () => {
         fadeInMs: 100,
         transitionMs: 100,
       });
-      expect(await final.started).toBe(true);
+      expect(await final.started).toBe('started');
       expect(AudioMock.instances[0].pause).not.toHaveBeenCalled();
       expect(AudioMock.instances[1].volume).toBe(0);
       vi.advanceTimersByTime(125);
@@ -182,7 +201,7 @@ describe('ambient tournament music', () => {
     vi.useFakeTimers();
     try {
       const lease = startAmbientMusic('super_cup', 'director');
-      expect(await lease.started).toBe(true);
+      expect(await lease.started).toBe('started');
       const audio = AudioMock.instances[0];
 
       expect(duckAmbientMusic({ factor: 0.5, holdMs: 100, attackMs: 0, releaseMs: 100 })).toBe(true);
@@ -200,7 +219,7 @@ describe('ambient tournament music', () => {
     vi.useFakeTimers();
     try {
       const lease = startAmbientMusic('super_cup', 'director');
-      expect(await lease.started).toBe(true);
+      expect(await lease.started).toBe('started');
       const audio = AudioMock.instances[0];
 
       duckAmbientMusic({ factor: 0.5, holdMs: 400, attackMs: 0, releaseMs: 100 });
@@ -222,7 +241,7 @@ describe('ambient tournament music', () => {
     const visibilitySpy = vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility);
     try {
       const lease = startAmbientMusic('super_cup', 'director');
-      expect(await lease.started).toBe(true);
+      expect(await lease.started).toBe('started');
       const audio = AudioMock.instances[0];
 
       visibility = 'hidden';
@@ -242,17 +261,64 @@ describe('ambient tournament music', () => {
 
   it('does not create an audio element when music is disabled', async () => {
     setFeedbackPreferences({ musicVolume: 0 });
-    expect(await startAmbientMusic('world_cup_champion', 'champion').started).toBe(false);
+    expect(await startAmbientMusic('world_cup_champion', 'champion').started).toBe('failed');
     expect(AudioMock.instances).toHaveLength(0);
   });
 
   it('releases a media element when playback is blocked', async () => {
-    AudioMock.playImpl = () => Promise.reject(new Error('autoplay blocked'));
+    AudioMock.playImpl = () => Promise.reject(autoplayBlock());
     const lease = startAmbientMusic('world_cup', 'blocked-page');
 
-    expect(await lease.started).toBe(false);
+    expect(await lease.started).toBe('blocked');
     expect(AudioMock.instances[0].pause).toHaveBeenCalledTimes(1);
     expect(AudioMock.instances[0].removeAttribute).toHaveBeenCalledWith('src');
     expect(AudioMock.instances[0].load).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a gesture block and nothing else as blocked', async () => {
+    const states = recordMusicStates();
+    AudioMock.playImpl = () => Promise.reject(new Error('network gone'));
+    const lease = startAmbientMusic('world_cup', 'failed-page');
+
+    expect(await lease.started).toBe('failed');
+    expect(states).toEqual([]);
+    expect(AudioMock.instances[0].pause).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not call an interrupted start blocked', async () => {
+    const states = recordMusicStates();
+    let rejectPlay: (error: unknown) => void = () => undefined;
+    AudioMock.playImpl = () => new Promise<void>((_resolve, reject) => { rejectPlay = reject; });
+    const lease = startAmbientMusic('world_cup', 'interrupted-page');
+
+    // The lease is stopped while its first play() is still pending, which is
+    // what a season boundary or a ceremony taking over does.
+    lease.stop(280);
+    rejectPlay(abortError());
+
+    expect(await lease.started).toBe('superseded');
+    expect(states).toEqual([]);
+  });
+
+  it('does not report a stop for an element that never started', async () => {
+    const states = recordMusicStates();
+    AudioMock.playImpl = () => new Promise<void>(() => undefined);
+    const lease = startAmbientMusic('league_season', 'bed');
+
+    lease.stop(280);
+
+    expect(states).toEqual([]);
+    expect(AudioMock.instances[0].pause).toHaveBeenCalledTimes(1);
+  });
+
+  it('still reports a stop for a track that was playing', async () => {
+    const states = recordMusicStates();
+    const lease = startAmbientMusic('league_cup', 'cup-page');
+    expect(await lease.started).toBe('started');
+
+    lease.stop();
+
+    expect(states).toContain('stopped');
+    expect(states).not.toContain('blocked');
   });
 });

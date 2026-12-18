@@ -149,7 +149,9 @@ describe('TournamentMusicControl', () => {
     AudioMock.playImpl = () => {
       if (blockedOnce) {
         blockedOnce = false;
-        return Promise.reject(new Error('autoplay blocked'));
+        // A gesture block is the only rejection a gesture may retry, so it has
+        // to carry the name a browser gives it.
+        return Promise.reject(Object.assign(new Error('autoplay blocked'), { name: 'NotAllowedError' }));
       }
       return Promise.resolve();
     };

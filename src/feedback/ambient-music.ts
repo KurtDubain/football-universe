@@ -58,6 +58,8 @@ interface ActiveMusic {
   scene: AmbientMusicScene;
   audio: HTMLAudioElement;
   requested: boolean;
+  /** True once this element's first play() has actually resolved. */
+  started: boolean;
   targetVolume: number;
   duckFactor: number;
   duckUntil: number;
@@ -66,8 +68,19 @@ interface ActiveMusic {
   duckTimer: ReturnType<typeof setTimeout> | null;
 }
 
+/**
+ * How a start ended.
+ *
+ * `blocked` is the browser holding the track back for want of a gesture, and it
+ * is the only outcome a gesture may retry. `failed` is anything else that left
+ * nothing playing, and `superseded` is a lease that was stopped or replaced
+ * before its first play() settled — neither is a block, and reporting them as
+ * one asks the viewer for a gesture that was never the problem.
+ */
+export type AmbientMusicStartResult = 'started' | 'blocked' | 'failed' | 'superseded';
+
 export interface AmbientMusicLease {
-  started: Promise<boolean>;
+  started: Promise<AmbientMusicStartResult>;
   stop: (fadeOutMs?: number) => void;
 }
 
@@ -207,6 +220,10 @@ function discardAudio(audio: HTMLAudioElement): void {
 function releaseAudio(current: ActiveMusic, state: 'blocked' | 'stopped'): void {
   clearTimers(current);
   discardAudio(current.audio);
+  // An element that never started has nothing to stop: reporting it would read
+  // as a track that played and was cut off, and a season boundary that replaces
+  // a bed twice would look like two stops instead of one.
+  if (state === 'stopped' && !current.started) return;
   report(current.owner, current.scene, state);
 }
 
@@ -231,13 +248,22 @@ function fadeAudio(current: ActiveMusic, target: number, durationMs: number, onC
 }
 
 /**
+ * Whether a rejected `play()` is the browser holding the track back for want of
+ * a gesture, rather than the request being interrupted by our own stop.
+ */
+function isAutoplayBlock(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  return (error as { name?: unknown }).name === 'NotAllowedError';
+}
+
+/**
  * Play whatever `current.audio` currently holds and wire its ending.
  *
  * Used for the first track of a lease and for every pool handover, so a
  * rotated track gets the same fade, the same duck state and the same blocked
  * handling as the one the viewer asked for.
  */
-function startPlayback(current: ActiveMusic, fadeInMs: number): Promise<boolean> {
+function startPlayback(current: ActiveMusic, fadeInMs: number): Promise<AmbientMusicStartResult> {
   const track = AMBIENT_MUSIC_TRACKS[current.scene];
   const preferences = getFeedbackPreferences();
   const targetVolume = clamp(track.gain * preferences.musicVolume);
@@ -245,20 +271,28 @@ function startPlayback(current: ActiveMusic, fadeInMs: number): Promise<boolean>
   current.duckFactor = 1;
   current.duckUntil = 0;
   current.duckReleaseMs = 0;
+  current.started = false;
   current.audio.volume = fadeInMs > 0 ? 0 : targetVolume;
   current.audio.addEventListener('ended', () => handleEnded(current), { once: true });
   return current.audio.play()
     .then(() => {
-      if (activeMusic !== current) return false;
+      // A lease stopped while its first play() was still pending has already
+      // been released; it never played, so it must not report a start.
+      if (activeMusic !== current) return 'superseded' as const;
+      current.started = true;
       if (fadeInMs > 0) fadeAudio(current, targetVolume, fadeInMs);
       report(current.owner, current.scene, 'started');
-      return true;
+      return 'started' as const;
     })
-    .catch(() => {
-      if (activeMusic === current) activeMusic = null;
+    .catch((error: unknown) => {
+      // An interrupted play() is not a block: the lease was stopped or replaced
+      // on purpose, and its element is already released.
+      if (activeMusic !== current) return 'superseded' as const;
+      activeMusic = null;
       current.requested = false;
-      releaseAudio(current, 'blocked');
-      return false;
+      const blocked = isAutoplayBlock(error);
+      releaseAudio(current, blocked ? 'blocked' : 'stopped');
+      return blocked ? 'blocked' as const : 'failed' as const;
     });
 }
 
@@ -290,7 +324,9 @@ function stopActive(owner?: string, fadeOutMs = 0): void {
   current.duckFactor = 1;
   current.duckUntil = 0;
   current.duckReleaseMs = 0;
-  if (fadeOutMs > 0 && !current.audio.paused) {
+  // Fading out something that never started only delays the release, so an
+  // element whose first play() is still pending is dropped at once.
+  if (fadeOutMs > 0 && current.started && !current.audio.paused) {
     fadeAudio(current, 0, fadeOutMs, () => releaseAudio(current, 'stopped'));
   } else {
     releaseAudio(current, 'stopped');
@@ -307,9 +343,13 @@ export function startAmbientMusic(
     typeof Audio === 'undefined'
     || !preferences.soundEnabled
     || preferences.musicVolume <= 0
-    || (typeof document !== 'undefined' && document.visibilityState === 'hidden')
   ) {
-    return { started: Promise.resolve(false), stop: fadeOutMs => stopActive(owner, fadeOutMs) };
+    return { started: Promise.resolve('failed'), stop: fadeOutMs => stopActive(owner, fadeOutMs) };
+  }
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+    // Nothing can start in a background tab, and the session retries this on
+    // the way back, so it reports the one outcome a retry may undo.
+    return { started: Promise.resolve('blocked'), stop: fadeOutMs => stopActive(owner, fadeOutMs) };
   }
 
   stopActive(undefined, options.transitionMs ?? 0);
@@ -318,6 +358,7 @@ export function startAmbientMusic(
     scene,
     audio: createAudio(scene),
     requested: true,
+    started: false,
     targetVolume: 0,
     duckFactor: 1,
     duckUntil: 0,

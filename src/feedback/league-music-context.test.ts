@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { initializeGameWorld, type GameWorld } from '../engine/season/season-manager';
 import { pastSeasonOpening } from '../engine/season/test-world';
 import {
+  cupWindowScene,
   isLeagueBedRoute,
   leagueBedScene,
+  seasonRouteScene,
   shouldYieldToLeagueBed,
 } from './league-music-context';
 
@@ -84,6 +86,62 @@ describe('leagueBedScene', () => {
     expect(leagueBedScene(world, '/settings')).toBeNull();
     expect(leagueBedScene(world, '/team-editor')).toBeNull();
     expect(leagueBedScene(world, '/cup/league_cup')).toBeNull();
+  });
+});
+
+describe('cupWindowScene', () => {
+  it('hands each cup window to that cup\'s own theme', () => {
+    const world = leagueWorld();
+    expect(cupWindowScene(onWindow(world, 'league_cup'))).toBe('league_cup');
+    expect(cupWindowScene(onWindow(world, 'super_cup'))).toBe('super_cup');
+    expect(cupWindowScene(onWindow(world, 'super_cup_group'))).toBe('super_cup');
+  });
+
+  it('has no theme for a window that has none of its own', () => {
+    const world = leagueWorld();
+    expect(cupWindowScene(world)).toBeNull();
+    expect(cupWindowScene(onWindow(world, 'pre_season'))).toBeNull();
+    expect(cupWindowScene(onWindow(world, 'relegation_playoff'))).toBeNull();
+    // A season with no regional cup cannot name one, whatever the window says.
+    expect(cupWindowScene(onWindow(world, 'continental_cup'))).toBeNull();
+  });
+
+  it('follows the World Cup stage rather than the window label', () => {
+    const world = leagueWorld();
+    const atStage = (groupStageCompleted: boolean, completed: boolean): GameWorld => ({
+      ...world,
+      worldCup: {
+        ...(world.worldCup ?? {}),
+        groupStageCompleted,
+        completed,
+      } as unknown as GameWorld['worldCup'],
+    });
+
+    expect(cupWindowScene(onWindow(atStage(false, false), 'world_cup_group'))).toBe('world_cup');
+    expect(cupWindowScene(onWindow(atStage(true, false), 'world_cup'))).toBe('world_cup_final');
+    expect(cupWindowScene(onWindow(atStage(true, true), 'world_cup'))).toBe('world_cup_champion');
+  });
+
+  it('stays quiet when a World Cup window has no edition to read', () => {
+    const world = leagueWorld();
+    expect(cupWindowScene(onWindow({ ...world, worldCup: null }, 'world_cup'))).toBeNull();
+  });
+});
+
+describe('seasonRouteScene', () => {
+  it('keeps the bed in a league phase and hands a cup window to its theme', () => {
+    const world = leagueWorld();
+    expect(seasonRouteScene(world, '/')).toBe('league_season');
+    expect(seasonRouteScene(onWindow(world, 'pre_season'), '/calendar')).toBe('league_season');
+    expect(seasonRouteScene(onWindow(world, 'league_cup'), '/')).toBe('league_cup');
+    expect(seasonRouteScene(onWindow(world, 'super_cup_group'), '/team/abc')).toBe('super_cup');
+  });
+
+  it('stays out of settings, the editor and cup pages', () => {
+    const world = leagueWorld();
+    expect(seasonRouteScene(world, '/settings')).toBeNull();
+    expect(seasonRouteScene(world, '/team-editor')).toBeNull();
+    expect(seasonRouteScene(onWindow(world, 'league_cup'), '/cup/league_cup')).toBeNull();
   });
 });
 

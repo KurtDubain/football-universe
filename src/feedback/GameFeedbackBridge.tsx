@@ -5,7 +5,7 @@ import {
   selectWorldFeedbackCue,
   type UiFeedbackCue,
 } from './feedback-policy';
-import { playGameFeedback, playUiFeedback, suspendGameAudio, unlockGameAudio } from './game-feedback';
+import { playGameFeedback, playUiFeedback, resumeGameAudio, suspendGameAudio, unlockGameAudio } from './game-feedback';
 import { getFeedbackPreferences } from './preferences';
 
 export default function GameFeedbackBridge() {
@@ -20,7 +20,11 @@ export default function GameFeedbackBridge() {
       if (getFeedbackPreferences().soundEnabled) unlockGameAudio();
     };
     const handleVisibility = () => {
+      // A background tab suspends the shared context; coming back has to undo
+      // it, or the match soundscape and every cue stay silent until the next
+      // gesture happens to unlock audio again.
       if (document.visibilityState === 'hidden') suspendGameAudio();
+      else resumeGameAudio();
     };
     document.addEventListener('pointerdown', unlockFromGesture, { capture: true });
     document.addEventListener('keydown', unlockFromGesture, { capture: true });

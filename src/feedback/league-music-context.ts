@@ -8,7 +8,12 @@
 
 import type { GameWorld } from '../engine/season/season-manager';
 import { getCurrentWindow } from '../engine/season/world-selectors';
-import type { AmbientMusicScene } from './ambient-music';
+import type { CalendarWindow } from '../types/season';
+import {
+  ambientMusicSceneForFinal,
+  ambientMusicSceneForWorldCupStage,
+  type AmbientMusicScene,
+} from './ambient-music';
 
 export const LEAGUE_BED_SCENE: AmbientMusicScene = 'league_season';
 
@@ -66,6 +71,60 @@ function inLeaguePhase(world: GameWorld): boolean {
 export function leagueBedScene(world: GameWorld, pathname: string): AmbientMusicScene | null {
   if (!isLeagueBedRoute(pathname)) return null;
   return inLeaguePhase(world) ? LEAGUE_BED_SCENE : null;
+}
+
+/**
+ * The cup theme the calendar is inside right now, or null when the window has
+ * none of its own.
+ *
+ * Read from the season rather than the route, for the same reason the bed is: a
+ * cup window is a cup soundtrack whether or not the viewer is standing on that
+ * cup's page.
+ */
+export function cupWindowScene(world: GameWorld): AmbientMusicScene | null {
+  const current = getCurrentWindow(world);
+  if (!current) return null;
+  switch (current.type) {
+    case 'league_cup':
+      return 'league_cup';
+    case 'super_cup':
+    case 'super_cup_group':
+      return 'super_cup';
+    case 'continental_cup':
+      return continentalWindowScene(world, current);
+    case 'world_cup':
+    case 'world_cup_group':
+      return world.worldCup ? ambientMusicSceneForWorldCupStage(world.worldCup) : null;
+    default:
+      return null;
+  }
+}
+
+/**
+ * The regional cups share one window, so the window's own fixtures name the cup
+ * that leads it; a knockout round that has not been drawn yet falls back to the
+ * first regional cup still running.
+ */
+function continentalWindowScene(world: GameWorld, window: CalendarWindow): AmbientMusicScene | null {
+  const named = window.fixtures[0]?.competitionName;
+  const fromWindow = named ? ambientMusicSceneForFinal('continental_cup', named, false) : null;
+  if (fromWindow) return fromWindow;
+  for (const key of ['mainland_cup', 'southern_cup', 'eastern_cup'] as const) {
+    const cup = world.continentalCups?.[key];
+    if (cup && !cup.completed) return ambientMusicSceneForFinal('continental_cup', cup.name, false);
+  }
+  return null;
+}
+
+/**
+ * The scene the season is honest to play on this route, or null for silence.
+ *
+ * The bed owns the league phases; inside a cup window the route belongs to that
+ * cup's theme instead, so walking the desk during a cup is not silence.
+ */
+export function seasonRouteScene(world: GameWorld, pathname: string): AmbientMusicScene | null {
+  if (!isLeagueBedRoute(pathname)) return null;
+  return leagueBedScene(world, pathname) ?? cupWindowScene(world);
 }
 
 /**

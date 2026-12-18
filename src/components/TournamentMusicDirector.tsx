@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { startAmbientMusic, type AmbientMusicScene } from '../feedback/ambient-music';
+import { CEREMONY_MUSIC_SCENES, startAmbientMusic, type AmbientMusicScene } from '../feedback/ambient-music';
 import { useFeedbackPreferences } from '../feedback/preferences';
 import {
   expireTournamentMusicForSeason,
@@ -8,6 +8,8 @@ import {
   setTournamentMusicPlaybackStatus,
   useTournamentMusicSession,
 } from '../feedback/tournament-music-session';
+import { ceremonyMusicScene } from './ceremony/ceremony-music';
+import { useCeremonySession } from './ceremony/ceremony-session';
 
 const DIRECTOR_OWNER = 'tournament-music-director';
 
@@ -15,14 +17,23 @@ const DIRECTOR_OWNER = 'tournament-music-director';
 export default function TournamentMusicDirector({ seasonNumber }: { seasonNumber: number }) {
   const session = useTournamentMusicSession();
   const preferences = useFeedbackPreferences();
+  const ceremony = useCeremonySession();
   const scene = session.effectiveScene;
   const requested = session.overrideActive || session.desired;
+  // A ceremony page that is about to borrow the speakers must not have a bed
+  // started underneath it: the bed would be fetched, played for a frame and
+  // thrown away. The same three conditions the ceremony itself reads decide it.
+  const ceremonyTakesOver = ceremony.current !== null
+    && ceremonyMusicScene(ceremony.current.kind) !== null
+    && session.heldCount === 0
+    && !session.manuallyPaused;
   const canPlay = Boolean(
     scene
     && requested
     && !session.backgroundHeld
     && preferences.soundEnabled
     && preferences.musicVolume > 0
+    && (ceremonyTakesOver ? CEREMONY_MUSIC_SCENES.includes(scene) : true)
   );
 
   useEffect(() => {
@@ -61,8 +72,14 @@ export default function TournamentMusicDirector({ seasonNumber }: { seasonNumber
       transitionMs: 320,
     });
     let alive = true;
-    void lease.started.then(started => {
-      if (alive) setTournamentMusicPlaybackStatus(scene, started ? 'playing' : 'blocked');
+    void lease.started.then(result => {
+      // A superseded lease has already been replaced by a newer one, which owns
+      // the status; anything else decides it here.
+      if (!alive || result === 'superseded') return;
+      setTournamentMusicPlaybackStatus(
+        scene,
+        result === 'started' ? 'playing' : result === 'blocked' ? 'blocked' : 'paused',
+      );
     });
     return () => {
       alive = false;

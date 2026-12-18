@@ -34,6 +34,8 @@ const RATE_LIMIT_MS: Record<FeedbackCue, number> = {
 };
 
 let audioContext: AudioContext | null = null;
+/** Whether the context is silent because this module suspended it for a background tab. */
+let suspendedByApp = false;
 const lastCueAt = new Map<FeedbackCue, number>();
 let lastHapticAt = Number.NEGATIVE_INFINITY;
 
@@ -72,7 +74,10 @@ export function unlockGameAudio(): boolean {
       if (!AudioContextClass) return false;
       audioContext = new AudioContextClass();
     }
-    if (audioContext.state === 'suspended') void audioContext.resume();
+    if (audioContext.state === 'suspended') {
+      suspendedByApp = false;
+      void audioContext.resume();
+    }
     return true;
   } catch {
     audioContext = null;
@@ -91,11 +96,32 @@ export function getUnlockedGameAudioContext(): AudioContext | null {
 
 export function suspendGameAudio(): void {
   if (audioContext?.state === 'running') {
+    suspendedByApp = true;
     try {
       void audioContext.suspend();
     } catch {
       // Audio is optional; background transitions cannot affect the game loop.
     }
+  }
+}
+
+/**
+ * Undo a suspend this module asked for when the tab went to the background.
+ *
+ * Only a context this module suspended is resumed: a context the browser is
+ * holding back for want of a gesture stays held, and a context that was never
+ * created is not created here. Without this a tab switch leaves Web Audio
+ * silent for the rest of the session, because the gesture unlock is the only
+ * other thing that resumes it.
+ */
+export function resumeGameAudio(): void {
+  if (!suspendedByApp) return;
+  suspendedByApp = false;
+  if (audioContext?.state !== 'suspended') return;
+  try {
+    void audioContext.resume();
+  } catch {
+    // Audio is optional; a foreground transition cannot affect the game loop.
   }
 }
 

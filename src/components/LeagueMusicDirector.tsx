@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
-import { leagueBedScene, shouldYieldToLeagueBed } from '../feedback/league-music-context';
+import { LEAGUE_BED_SCENE, seasonRouteScene, shouldYieldToLeagueBed } from '../feedback/league-music-context';
 import {
   clearTournamentMusic,
   idlePauseTournamentMusic,
@@ -37,7 +37,7 @@ export default function LeagueMusicDirector() {
   // would decide the viewer had been silent since 1970.
   const lastActivityRef = useRef(0);
   const seasonNumber = world?.seasonState.seasonNumber ?? 1;
-  const bedScene = world ? leagueBedScene(world, location.pathname) : null;
+  const routeScene = world ? seasonRouteScene(world, location.pathname) : null;
   const yieldToBed = world
     ? shouldYieldToLeagueBed(world, location.pathname, session.scene)
     : false;
@@ -53,14 +53,20 @@ export default function LeagueMusicDirector() {
       clearTournamentMusic();
       return;
     }
-    if (!bedScene) {
+    if (!routeScene) {
       if (session.scene === 'league_season') clearTournamentMusic();
       return;
     }
-    if (session.scene === null || session.scene === bedScene) {
-      selectTournamentMusic(bedScene, seasonNumber);
+    // The bed is this director's own scene, so a calendar window that has moved
+    // into a cup takes it over; a cup theme chosen on its own page is left
+    // alone, because a cup theme outlives the page that asked for it.
+    const ownedByThisRoute = session.scene === null
+      || session.scene === routeScene
+      || session.scene === LEAGUE_BED_SCENE;
+    if (ownedByThisRoute) {
+      selectTournamentMusic(routeScene, seasonNumber);
     }
-  }, [bedScene, seasonNumber, session.scene, world, yieldToBed]);
+  }, [routeScene, seasonNumber, session.scene, world, yieldToBed]);
 
   // Browsers refuse to start audio before a gesture, so take the first one.
   useEffect(() => {
