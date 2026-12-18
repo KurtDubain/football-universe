@@ -1,5 +1,17 @@
 # 腾讯云部署与维护
 
+2026-12-18 19:49（北京时间）已更新**个人版**，应用版本 **4.92.0**，公开品牌为《下一季见：足球编年史》，继续开启 ICP 页脚。
+本次从干净的 `main/6ab14d3` 构建（`PERSONAL_SITE_URL=https://football.dyp02.vip`、`ENABLE_ICP_FILING=true`、`VITE_ENABLE_AUDIT=false`、`VERCEL_GIT_COMMIT_SHA` 为完整提交号 `6ab14d350eef23e0559b9efe1148be5880c1fb54`），只更新 `football.dyp02.vip`；参赛版 `cup.dyp02.vip` 未构建、未上传、未切换，`/version.json` 仍读 4.61.11。
+**发布顺序与以往不同**：本轮先本地提交并发布，`origin/main` 尚未推送。本机 Clash 内核（mihomo v1.19.20）存活、控制接口正常，但配置里的 `mixed-port 7897` 没有任何进程监听，系统代理开关也全是关的，直连 github.com 同样不通，推送被环境挡住；发布来源是本地 `main` 的 HEAD `6ab14d3`，推送待代理恢复后补。v4.89.0 的球队名人堂此前也从未部署过，所以线上是从 4.88.0 直接跳到 4.92.0。
+这一版把教练层的三轮改动一起带上线。v4.90.0 补上赛季末的三类换帅记录并修正赛季末上任的任期起点；v4.91.0 让赛季初保护期真正生效、把抗压能力接进压力计算、把连败改成加速推高压力；v4.92.0 把士气加成接进士气恢复（双向回归均衡，每点 +0.25 步长），并把新生成教练的联赛 / 杯赛适性对齐种子教练（此前只有传控与防反能拿到 1~2，40 季跑下来 75% 在岗教练联赛适性为 0、87.5% 杯赛适性为 0），同时删掉零引用的 `src/engine/coaches/coach-effects.ts`、给教练页加成卡片接上 title 说明。三轮都改变模拟结果；`SAVE_SCHEMA_VERSION` 仍是 26，未新增或改名任何存档字段，存档里已有教练的数值不变。
+**门禁是在发布提交上重跑的**：`typecheck`（`tsc -b`）、`eslint src scripts`（0 问题）、`test`（223 文件 / 2,026 测试全过）、`docs:check`（v4.92.0，91,643 行 / 338 文件 / 223 测试文件）、`changelog:check`（v4.92.0，6 条，`CHANGELOG_BASE=ba3db5c`）、`scripts:check`、`audio:check`（13 轨 / 7.33 MiB）、三版构建 + `budgets:check` + `editions:check`（personal 142 文件 / 344 模块，`passed: true`）。审计版浏览器探针 `verify-club-honors` 通过（零控制台错误）；发布用的个人版生产包另做了真实浏览器冒烟（1280×720 与 390×844 两个视口）：ICP 页脚在、教练页加成卡片带新 title 说明（安切洛蒂 联赛 +9 / 杯赛 +10 / 士气 +9）、零控制台错误、无横向溢出。
+体积预算实测（发布包）：entryJs 194,319 / 210,000、initialJs 515,510 / 517,000（gzip 174,836 / 176,000）、CSS 203,973 / 204,000、图片应用内 809,684 / 1,050,000、部署总量 1,278,877 / 2,400,000、PWA 预缓存 96 条 / 2,128,873 字节（上限 96 条 / 2,150,000）。
+切换后 `current` 指向 `v4.92.0-6ab14d3-20261218`，`previous` 保留 `v4.88.0-66d571b-20261218` 供回滚；`releases` 共 29 个。
+发布包 9,553,876 字节，SHA-256 `05a767a7d752a7bfdc35899737d13dc5530b83878e6577ef893187e1d58599d8`，上传前后本地与服务器各复算一次一致；包内 142 个文件，服务器 release 目录同为 142 个文件，逐文件 sha256 与本地 `dist/personal` 零差异。
+线上核验：`/healthz` 返回 `football-personal-ok`，`/version.json` 读 4.92.0 且 buildId 为 `personal:personal-v1:personal:6ab14d350eef23e0559b9efe1148be5880c1fb54`；`/`、`/sw.js`、`/manifest.webmanifest`、`/version.json` 均 200，`.vite/manifest.json` 404，HTTP→HTTPS 301。
+发布脚本切换前 `nginx -t` 通过；Nginx 未重启（master 启动时间仍是 2023-08-26 22:10:03）；磁盘可用 21 GB。发布前资源记录：`/www/backups/football-deploy/20261218-194858-460751-activate-personal`。私有上传目录：`/www/server/football-deploy/incoming/v4.92.0-6ab14d3-20261218/`。
+**未做 / 已知**：没有对线上包再做一次浏览器试玩 —— 线上产物与本地冒烟过的包逐文件哈希一致，本地那次即等价证据。已打开的 PWA 可能仍持有旧页面，需在游戏内检查更新。`origin/main` 仍是 4.89.0（`251841c`），本地领先 4 个提交（`7eda9c9`、`ba3db5c`、`6ab14d3` 与本次台账提交），推送后 main 的 CI 仍会在 Chromium 步骤红。同机其他站未受影响：参赛版 `current` 仍指向 `v4.61.11-09a5984-20260925`（`/version.json` 仍读 4.61.11，`/healthz` 仍返回 `football-contest-ok`，`releases` 仍是 6 个）。没有修改 Nginx 配置、DNS、证书、续签任务、博客或 Vercel。
+
 2026-12-18 01:40（北京时间）已更新**个人版**，应用版本 **4.88.0**，公开品牌为《下一季见：足球编年史》，继续开启 ICP 页脚。
 本次从干净的 `main/66d571b` 构建（`PERSONAL_SITE_URL=https://football.dyp02.vip`、`ENABLE_ICP_FILING=true`、`VITE_ENABLE_AUDIT=false`、`VERCEL_GIT_COMMIT_SHA` 为完整提交号 `66d571bf04a7e66a67f44632b512f55028d919d3`），只更新 `football.dyp02.vip`；参赛版 `cup.dyp02.vip` 未构建、未上传、未切换，`/version.json` 仍读 4.61.11。
 本轮直接提交在 `main` 上（`85975dc`、`19ffd65`、`4179236`、`66d571b`，父提交 `ae8fdf0`），先推送到 `origin/main`（`ae8fdf0..4179236`、`4179236..66d571b`）再构建发布，发布来源就是 `main` 的 HEAD；没有特性分支，也没有合并提交。
