@@ -336,6 +336,7 @@ function SettingsContent({ world }: { world: GameWorld }) {
         {/* Picker dropdown */}
         <select
           value=""
+          aria-label="添加或切换关注球队"
           onChange={(e) => {
             const v = e.target.value;
             if (!v) return;

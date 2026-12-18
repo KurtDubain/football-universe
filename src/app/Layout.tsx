@@ -700,12 +700,15 @@ export default function Layout({ children }: LayoutProps) {
       <MobileDrawer
         open={mobileNavOpen}
         onClose={() => setMobileNavOpen(false)}
+        id="mobile-navigation"
         labelledBy="mobile-navigation-title"
       >
         <div className="p-3 border-b border-slate-700/60 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Logo size={28} />
-            <span id="mobile-navigation-title" className="text-sm font-bold text-slate-100">{__APP_BRAND__.shortName}</span>
+            <span className="text-sm font-bold text-slate-100">{__APP_BRAND__.shortName}</span>
+            {/* 对话框的可访问名是「导航菜单」；品牌名留在视觉上，不当标签用。 */}
+            <h2 id="mobile-navigation-title" className="sr-only">导航菜单</h2>
           </div>
           <button
             onClick={() => setMobileNavOpen(false)}
@@ -730,6 +733,8 @@ export default function Layout({ children }: LayoutProps) {
             <button
               onClick={() => setMobileNavOpen(true)}
               aria-label="打开导航菜单"
+              aria-expanded={mobileNavOpen}
+              aria-controls="mobile-navigation"
               className="md:hidden h-[44px] w-[44px] flex items-center justify-center text-slate-400 hover:text-slate-200 cursor-pointer shrink-0"
             >
               <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M3 5a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zM3 10a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zM3 15a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1z" clipRule="evenodd"/></svg>

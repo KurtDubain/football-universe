@@ -5,11 +5,14 @@ export default function MobileDrawer({
   open,
   onClose,
   labelledBy,
+  id,
   children,
 }: {
   open: boolean;
   onClose: () => void;
   labelledBy: string;
+  /** 面板 id，供触发按钮用 aria-controls 指过来。 */
+  id?: string;
   children: ReactNode;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -23,6 +26,7 @@ export default function MobileDrawer({
     <div className="md:hidden fixed inset-0 z-[220] flex">
       <div
         ref={panelRef}
+        id={id}
         role="dialog"
         aria-modal="true"
         aria-labelledby={labelledBy}

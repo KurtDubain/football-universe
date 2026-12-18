@@ -1,7 +1,6 @@
 import { useLocation } from 'react-router-dom';
 import { CEREMONY_MUSIC_SCENES, type AmbientMusicScene } from '../feedback/ambient-music';
 import { unlockGameAudio } from '../feedback/game-feedback';
-import { isLeagueBedRoute } from '../feedback/league-music-context';
 import { TOURNAMENT_MUSIC_META, type TournamentMusicTone } from '../feedback/tournament-music-meta';
 import {
   clearTournamentMusic,
@@ -35,7 +34,10 @@ const OWNER_ROUTES: Readonly<Partial<Record<AmbientMusicScene, string>>> = {
 } as const;
 
 function isOwnerRoute(scene: AmbientMusicScene, pathname: string): boolean {
-  if (scene === 'league_season') return isLeagueBedRoute(pathname);
+  // 赛季床只属于床路由，而在其它路由上 LeagueMusicDirector 会在 effect 里把会话清掉。
+  // 条若照旧按「非属主路由就显示」画出来，首帧会先出现再被撤掉，整页内容跟着下压
+  // 45px 再弹回。床在这里一律不出条，规则与导演保持一致。
+  if (scene === 'league_season') return true;
   const route = OWNER_ROUTES[scene];
   return route !== undefined && pathname === route;
 }

@@ -26,6 +26,18 @@ function Harness() {
   );
 }
 
+/** 优先项排在第二个：窄屏上第一个可聚焦元素在滚动区里，聚焦它会把内容顶走。 */
+function PreferHarness({ selector }: { selector: string }) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(panelRef, { active: true, lockScroll: false, preferFocus: selector });
+  return (
+    <div ref={panelRef} tabIndex={-1} role="dialog" aria-label="测试浮层">
+      <button type="button">排在前面的按钮</button>
+      <button type="button" data-testid="preferred">优先按钮</button>
+    </div>
+  );
+}
+
 beforeEach(() => {
   container = document.createElement('div');
   document.body.appendChild(container);
@@ -81,5 +93,15 @@ describe('useFocusTrap', () => {
       document.body.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
     });
     expect(container.querySelector('[role="dialog"]')!.contains(document.activeElement)).toBe(true);
+  });
+
+  it('places the initial focus on the preferred control when one is given', () => {
+    act(() => root.render(<PreferHarness selector="[data-testid='preferred']" />));
+    expect(document.activeElement).toBe(container.querySelector('[data-testid="preferred"]'));
+  });
+
+  it('falls back to the first focusable control when the preferred selector matches nothing', () => {
+    act(() => root.render(<PreferHarness selector="[data-testid='missing']" />));
+    expect(document.activeElement).toBe(container.querySelector('button'));
   });
 });

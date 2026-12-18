@@ -45,6 +45,22 @@ function focusableItems(panel: HTMLElement): HTMLElement[] {
     ));
 }
 
+/**
+ * 把焦点放进浮层：优先给 `preferFocus` 指向的控件，聚焦失败就退回第一个可聚焦元素。
+ *
+ * 失败是常态而不是意外：转播开场期间控制条整体是 inert 的，此时优先项聚焦不上，
+ * 必须落回浮层里真正能聚焦的那个。
+ */
+function focusIntoPanel(panel: HTMLElement, preferFocus?: string): void {
+  const items = focusableItems(panel);
+  const preferred = preferFocus ? items.find(item => item.matches(preferFocus)) : undefined;
+  if (preferred) {
+    preferred.focus();
+    if (document.activeElement === preferred) return;
+  }
+  (items[0] ?? panel).focus();
+}
+
 export interface FocusTrapOptions {
   /** 浮层是否打开；关闭时本 hook 不做任何事。 */
   active: boolean;
@@ -57,6 +73,13 @@ export interface FocusTrapOptions {
   inertSelectors?: readonly string[];
   /** 打开期间锁定 body 滚动，默认开启。 */
   lockScroll?: boolean;
+  /**
+   * 优先放置初始焦点的元素选择器（须在浮层内），不给就落在第一个可聚焦元素上。
+   *
+   * 第一个可聚焦元素未必是合适的落点：比赛直播在窄屏上第一个是滚动区里的
+   * 「本场完整播报」开关，聚焦它会把滚动区顶走几十像素，浮层一打开就把顶部内容卷出去。
+   */
+  preferFocus?: string;
 }
 
 export function useFocusTrap<T extends HTMLElement>(
@@ -66,6 +89,7 @@ export function useFocusTrap<T extends HTMLElement>(
     onEscape,
     inertSelectors = NO_INERT_SELECTORS,
     lockScroll = true,
+    preferFocus,
   }: FocusTrapOptions,
 ): void {
   const onEscapeRef = useRef(onEscape);
@@ -94,8 +118,7 @@ export function useFocusTrap<T extends HTMLElement>(
 
     // 同步聚焦：浮层内容与本次 effect 在同一提交里，测试与真实交互都要求
     // 打开后立刻就能用键盘操作，不能等一帧。
-    const first = panel ? focusableItems(panel)[0] : undefined;
-    (first ?? panel)?.focus();
+    if (panel) focusIntoPanel(panel, preferFocus);
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && onEscapeRef.current) {
@@ -134,8 +157,7 @@ export function useFocusTrap<T extends HTMLElement>(
       if (!currentPanel) return;
       const target = event.target;
       if (target instanceof Node && currentPanel.contains(target)) return;
-      const items = focusableItems(currentPanel);
-      (items[0] ?? currentPanel).focus();
+      focusIntoPanel(currentPanel, preferFocus);
     };
 
     document.addEventListener('keydown', handleKeyDown);
@@ -147,5 +169,5 @@ export function useFocusTrap<T extends HTMLElement>(
       for (const element of inerted) element.removeAttribute('inert');
       previouslyFocused?.focus();
     };
-  }, [active, inertSelectors, lockScroll, panelRef]);
+  }, [active, inertSelectors, lockScroll, panelRef, preferFocus]);
 }

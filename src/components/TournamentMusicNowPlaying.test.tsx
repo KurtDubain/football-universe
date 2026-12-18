@@ -57,4 +57,18 @@ describe('TournamentMusicNowPlaying', () => {
     act(() => container.querySelector<HTMLButtonElement>('[data-testid="tournament-music-global-toggle"]')!.click());
     expect(getTournamentMusicSession()).toMatchObject({ desired: false, status: 'paused' });
   });
+
+  it('never shows a bar for the league bed, which the director clears off its own routes', () => {
+    selectTournamentMusic('league_season', 3);
+    setTournamentMusicPlaybackStatus('league_season', 'playing');
+    act(() => {
+      root.render(
+        <MemoryRouter initialEntries={['/settings']}>
+          <TournamentMusicNowPlaying />
+        </MemoryRouter>,
+      );
+    });
+    // 床在这里会被 LeagueMusicDirector 的 effect 清掉；条若先画出来，整页内容会下压 45px 再弹回。
+    expect(container.querySelector('[data-testid="tournament-music-now-playing"]')).toBeNull();
+  });
 });

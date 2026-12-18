@@ -301,6 +301,9 @@ function MatchLiveSession({ result, teamBases, onClose, featured = false }: Prop
     active: true,
     onEscape: requestClose,
     inertSelectors: LIVE_INERT_SELECTORS,
+    // 窄屏上第一个可聚焦元素是滚动区里的「本场完整播报」开关，聚焦它会把滚动区
+    // 顶走 34px，浮层一打开就把标题与摘要卷出视口。初始焦点固定落在控制条的播放模式上。
+    preferFocus: '[data-testid="playback-mode-highlights"]',
   });
 
   useEffect(() => () => {

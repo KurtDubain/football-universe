@@ -423,7 +423,8 @@ function DashboardContent({ world }: { world: GameWorld }) {
                   <TeamBadge teamId={tid} shortName={fav.shortName} color={fav.color} size={28} />
                   <Link
                     to={`/team/${tid}`}
-                    className="shrink-0 whitespace-nowrap font-semibold text-[var(--text-primary)] hover:text-white"
+                    // 内联链接在触屏上只有 16px 高，够不到 24×24 的命中区底线；这一行本来就被 28px 的队徽撑高，补到 24px 不会改变行高。
+                    className="inline-flex min-h-6 shrink-0 items-center whitespace-nowrap font-semibold text-[var(--text-primary)] hover:text-white"
                     title={fav.name}
                   >
                     <span className="sm:hidden">{fav.shortName}</span>
@@ -844,7 +845,8 @@ export function MatchdayTab({
               />
               <Link
                 to={`/team/${primaryTeam.id}`}
-                className="min-w-0 truncate text-xs font-semibold text-blue-300 hover:text-blue-200"
+                // 行本身是 min-h-11；给链接补纵向内边距把命中区撑到 40px，文字仍在行内居中，截断照旧。
+                className="min-w-0 truncate py-3 text-xs font-semibold text-blue-300 hover:text-blue-200"
                 title={primaryTeam.name}
               >
                 {primaryTeam.shortName}
