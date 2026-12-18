@@ -1,6 +1,8 @@
 import { CoachBase, CoachState, CareerEntry } from '../../types/coach';
 import { TeamBase } from '../../types/team';
+import { BALANCE } from '../../config/balance';
 import { SeededRNG } from '../match/rng';
+import { coachTeamFit } from './team-identity';
 
 /**
  * Find the best available coach for a team.
@@ -39,11 +41,15 @@ export function hireNewCoach(
   // Score each available coach by fit for this team
   const scored = unemployed.map((c) => {
     const ratingFit = scoreRatingFit(c.base.rating, team.expectation);
+    // C8 — clubs also reach for a coach whose style suits the line they are
+    // built around. Same draw count as before, so switching the weight off
+    // reproduces the old hiring sequence exactly.
+    const styleFit = coachTeamFit(team, c.base) * BALANCE.COACH_STYLE_FIT_HIRING_WEIGHT;
     // Add a small random factor so ties are broken unpredictably
     const randomFactor = rng.nextFloat(-5, 5);
     return {
       coach: c,
-      score: ratingFit + randomFactor,
+      score: ratingFit + styleFit + randomFactor,
     };
   });
 

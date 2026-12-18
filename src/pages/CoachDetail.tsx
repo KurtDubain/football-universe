@@ -1,6 +1,13 @@
+import { useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useGameStore } from '../store/game-store';
 import { getCoachStyleLabel, getTrophyLabel } from '../utils/format';
+import {
+  TEAM_IDENTITY_LABELS,
+  coachTeamFit,
+  deriveTeamIdentity,
+  describeCoachFit,
+} from '../engine/coaches/team-identity';
 import { computeCoachRivalries } from '../engine/coaches/coach-rivalries';
 import {
   APPROACH_LABELS,
@@ -16,6 +23,10 @@ import { buildCoachNarrativeThread } from '../engine/observation/narrative-threa
 export default function CoachDetail() {
   const { id } = useParams<{ id: string }>();
   const world = useGameStore((s) => s.world);
+  // Buff descriptions used to live only in a native `title`, which a phone
+  // never shows. Tapping a tile now reveals the same sentence inline; the hook
+  // has to sit above the early returns below to keep hook order stable.
+  const [openBuff, setOpenBuff] = useState<string | null>(null);
 
   if (!world || !id) return <div className="text-slate-400">正在加载...</div>;
 
@@ -47,6 +58,10 @@ export default function CoachDetail() {
   const team = state.currentTeamId ? world.teamBases[state.currentTeamId] : null;
   const teamState = state.currentTeamId ? world.teamStates[state.currentTeamId] : null;
   const pressure = teamState?.coachPressure ?? 0;
+  // C8 — how this manager's style sits against the club they currently run.
+  const teamIdentity = team ? deriveTeamIdentity(team) : null;
+  const teamFit = team ? coachTeamFit(team, base) : 0;
+  const teamFitText = describeCoachFit(teamFit);
   const retiredEntry = state.retired
     ? world.coachRetirementHistory.find((r) => r.id === id) ?? null
     : null;
@@ -211,16 +226,36 @@ export default function CoachDetail() {
         {/* Buffs */}
         <div className="bg-[var(--surface-panel)] rounded-lg border border-slate-700/60 p-4">
           <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">教练加成</h3>
+          {team && teamIdentity && (
+            <p className="mb-3 text-[11px] leading-relaxed text-slate-400">
+              与 <span className="text-slate-300">{team.name}</span>（{TEAM_IDENTITY_LABELS[teamIdentity]}）：
+              <span className={teamFit > 0 ? 'text-green-400' : teamFit < 0 ? 'text-red-400' : 'text-slate-300'}>
+                {teamFitText.label}
+              </span>
+              ，{teamFitText.effect}
+            </p>
+          )}
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
             {buffs.map((b) => (
-              <div key={b.label} className="bg-slate-700/30 rounded-lg p-2 text-center" title={b.desc}>
-                <div className="text-[10px] text-slate-500">{b.label}</div>
-                <div className={`text-lg font-bold ${b.value > 0 ? 'text-green-400' : b.value < 0 ? 'text-red-400' : 'text-slate-400'}`}>
+              <button
+                key={b.label}
+                type="button"
+                title={b.desc}
+                aria-expanded={openBuff === b.label}
+                aria-controls="coach-buff-desc"
+                onClick={() => setOpenBuff(current => (current === b.label ? null : b.label))}
+                className="min-h-11 bg-slate-700/30 rounded-lg p-2 text-center transition-colors hover:bg-slate-700/25 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--focus-ring)]"
+              >
+                <span className="block text-[10px] text-slate-500">{b.label}</span>
+                <span className={`block text-lg font-bold ${b.value > 0 ? 'text-green-400' : b.value < 0 ? 'text-red-400' : 'text-slate-400'}`}>
                   {b.value > 0 ? '+' : ''}{b.value}
-                </div>
-              </div>
+                </span>
+              </button>
             ))}
           </div>
+          <p id="coach-buff-desc" className="mt-2 min-h-6 text-[11px] leading-relaxed text-slate-400">
+            {openBuff ? buffs.find((b) => b.label === openBuff)?.desc : '点按任一加成查看说明'}
+          </p>
         </div>
 
         {/* Special traits */}

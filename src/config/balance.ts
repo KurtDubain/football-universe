@@ -91,6 +91,52 @@ export const BALANCE = {
    * per match and a freshly generated one (2~6) at 1.5~2.5.
    */
   MORALE_BUFF_SCALE: 0.25,
+  /**
+   * Attack / defence buff ranges per style for newly generated coaches.
+   *
+   * Before v4.93.0 the ranges were hard-coded and averaged 2.1 attack / 1.5
+   * defence across the five styles, against 6.4 / 4.9 for the seeded roster
+   * (`src/edition/coach-mechanics.json`), so a long save decayed into a world
+   * where the coaches in post carried almost no edge. These ranges sit on the
+   * seeded medians per style (attacking 11 / -1, defensive 0 / 9, balanced
+   * 6 / 6, possession 9 / 5.5, counter 7 / 3) with a narrower spread. Coaches
+   * already in a save keep the values they were generated with.
+   */
+  COACH_STYLE_BUFF_RANGES: {
+    attacking: { attack: [8, 12], defense: [-4, 2] },
+    defensive: { attack: [-2, 2], defense: [7, 12] },
+    balanced: { attack: [4, 8], defense: [4, 8] },
+    possession: { attack: [7, 11], defense: [3, 7] },
+    counter: { attack: [5, 9], defense: [2, 5] },
+  },
+  /**
+   * Morale buff range for newly generated coaches. The seeded roster runs
+   * 2~10 with a median of 6; the generator used to stop at 6.
+   */
+  COACH_MORALE_BUFF_RANGE: [2, 10],
+  /**
+   * C7 — knockout touchline management. The `execution` band on a tactics
+   * snapshot (developing / coherent / elite) used to be a display label with no
+   * effect anywhere in the engine. It now moves all three lines by this much in
+   * cup fixtures only — elite up, developing down, coherent untouched — and
+   * does nothing at all in the league, so a high-rated former star cannot
+   * compound an advantage over a whole domestic campaign. It stacks with the
+   * cup fit (`cupBuff`), which is the other cup-only coach term.
+   */
+  COACH_KNOCKOUT_EXECUTION_EDGE: { elite: 1.5, coherent: 0, developing: -1.5 },
+  /**
+   * C8 — style fit. `TeamBase` carries no tactical identity, so a club's lean
+   * is derived from its three line ratings (see `deriveTeamIdentity`). A coach
+   * whose style serves that lean moves attack and defence by +2, a partial fit
+   * by +1, a mismatch by -2, and a balanced coach or a balanced club by 0.
+   * The same fit, weighted by `COACH_STYLE_FIT_HIRING_WEIGHT`, is added to the
+   * hiring score so clubs actually reach for coaches that suit them. The ±5
+   * hiring noise is deliberately left alone: with a four-coach pool the rating
+   * fit already wins 83% of the time, so tightening the noise would only make
+   * appointments more predictable.
+   */
+  COACH_STYLE_FIT_EDGE: 2,
+  COACH_STYLE_FIT_HIRING_WEIGHT: 3,
 
   // world cup cycle
   WORLD_CUP_INTERVAL: 4,

@@ -25,6 +25,8 @@ export type MatchFactorSource =
   | 'home_advantage'
   | 'world_cup_host'
   | 'coach'
+  | 'coach_execution'
+  | 'coach_fit'
   | 'tactics'
   | 'tactical_matchup'
   | 'competition_fit'

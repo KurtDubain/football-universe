@@ -5,6 +5,7 @@ import type { CompetitionType, MatchFactor, MatchFixture } from '../../types/mat
 import type { Player } from '../../types/player';
 import type { TeamBase, TeamState } from '../../types/team';
 import { selectMatchday } from '../players/injuries';
+import { coachTeamFit } from '../coaches/team-identity';
 import { computePlayerBoostReport, computePlayerBoosts, type PlayerBoosts } from '../players/player-boosts';
 import { selectStartingEleven } from './participation';
 import { poissonProbability } from './poisson';
@@ -241,6 +242,20 @@ function buildMatchFactors(input: MatchModelInput): MatchFactor[] {
     side => `${side === 'home' ? homeTeam.shortName : awayTeam.shortName}赛事适性更佳`,
     side => `${side === 'home' ? homeTeam.shortName : awayTeam.shortName}教练在此类赛事中的适性更突出。`,
   );
+  if (isCup(fixture.competitionType)) {
+    addComparison(
+      'coach_execution', 'coach',
+      executionEdgeFor(homeTactics, true), executionEdgeFor(awayTactics, true), 0.5, 2.4,
+      side => `${side === 'home' ? homeTeam.shortName : awayTeam.shortName}教练临场指挥更老练`,
+      (side, gap) => `${side === 'home' ? homeTeam.shortName : awayTeam.shortName}教练在杯赛里的战术执行更到位，三条线合计多出约 ${gap.toFixed(1)} 分。`,
+    );
+  }
+  addComparison(
+    'coach_fit', 'coach',
+    styleFitEdgeFor(homeTeam, homeCoach), styleFitEdgeFor(awayTeam, awayCoach), 0.5, 1.6,
+    side => `${side === 'home' ? homeTeam.shortName : awayTeam.shortName}教练风格更贴合球队`,
+    (side, gap) => `${side === 'home' ? homeTeam.shortName : awayTeam.shortName}教练的战术风格与球队三条线的偏科更契合，攻防各多出约 ${gap.toFixed(1)} 分。`,
+  );
 
   const tacticalEdgeSide = homeTactics?.tags.includes('对位占优')
     ? 'home'
@@ -307,6 +322,33 @@ function buildMatchFactors(input: MatchModelInput): MatchFactor[] {
   }));
 }
 
+/**
+ * C7 — the execution band on a tactics snapshot only bites in cup fixtures.
+ * League matches get 0, so a high-rated coach cannot compound an edge across
+ * a whole domestic campaign; inside a cup it moves all three lines, up for
+ * `elite` and down for `developing`. `isCup` covers league cup, super cup,
+ * world cup and continental cup — the same set `cupBuff` applies to, which is
+ * why the two stack. Super-cup and world-cup group stages carry their own
+ * competition types and are therefore outside it; continental group fixtures
+ * share the knockout type and are inside it.
+ */
+function executionEdgeFor(
+  tactics: MatchTacticsSnapshot | undefined,
+  knockout: boolean,
+): number {
+  if (!knockout || !tactics) return 0;
+  return BALANCE.COACH_KNOCKOUT_EXECUTION_EDGE[tactics.execution];
+}
+
+/**
+ * C8 — style fit moves attack and defence (the two lines a coach's buffs
+ * touch) by a whole-step fit scaled to `COACH_STYLE_FIT_EDGE`. Unlike the
+ * knockout execution band this applies in every competition.
+ */
+function styleFitEdgeFor(team: TeamBase, coach: CoachBase | null): number {
+  return (coachTeamFit(team, coach) * BALANCE.COACH_STYLE_FIT_EDGE) / 2;
+}
+
 function adjustedStrengths(
   team: TeamBase,
   state: TeamState,
@@ -314,6 +356,8 @@ function adjustedStrengths(
   isHome: boolean,
   playerBoosts?: PlayerBoosts,
   tactics?: MatchTacticsSnapshot,
+  executionEdge = 0,
+  styleFitEdge = 0,
 ): AdjustedStrengths {
   const homeBonus = isHome ? BALANCE.HOME_ADVANTAGE * 100 : 0;
   const homeSmallBonus = isHome ? 3 : 0;
@@ -327,6 +371,8 @@ function adjustedStrengths(
         + coachAttackBuff
         + (playerBoosts?.attack ?? 0)
         + (tactics?.attackDelta ?? 0)
+        + executionEdge
+        + styleFitEdge
         + homeBonus
         + state.momentum * 1.5
         - state.fatigue * 0.15
@@ -337,6 +383,7 @@ function adjustedStrengths(
       team.midfield
         + (playerBoosts?.midfield ?? 0)
         + (tactics?.midfieldDelta ?? 0)
+        + executionEdge
         + homeSmallBonus
         + state.momentum
         - state.fatigue * 0.08,
@@ -347,6 +394,8 @@ function adjustedStrengths(
         + coachDefenseBuff
         + (playerBoosts?.defense ?? 0)
         + (tactics?.defenseDelta ?? 0)
+        + executionEdge
+        + styleFitEdge
         + homeSmallBonus
         - state.fatigue * 0.1
         + team.stability * 0.1,
@@ -394,8 +443,17 @@ export function calculateMatchModel(input: MatchModelInput): MatchModel {
     fixture, homeBoosts, awayBoosts, homeTactics, awayTactics,
   } = input;
   const neutral = !!fixture.isNeutralVenue;
-  const home = adjustedStrengths(homeTeam, homeState, homeCoach, !neutral, homeBoosts, homeTactics);
-  const away = adjustedStrengths(awayTeam, awayState, awayCoach, false, awayBoosts, awayTactics);
+  const knockout = isCup(fixture.competitionType);
+  const home = adjustedStrengths(
+    homeTeam, homeState, homeCoach, !neutral, homeBoosts, homeTactics,
+    executionEdgeFor(homeTactics, knockout),
+    styleFitEdgeFor(homeTeam, homeCoach),
+  );
+  const away = adjustedStrengths(
+    awayTeam, awayState, awayCoach, false, awayBoosts, awayTactics,
+    executionEdgeFor(awayTactics, knockout),
+    styleFitEdgeFor(awayTeam, awayCoach),
+  );
   const isWorldCup = fixture.competitionType === 'world_cup'
     || fixture.competitionType === 'world_cup_group';
   const hostStrengths = isWorldCup && fixture.tournamentHostTeamId === fixture.homeTeamId

@@ -103,7 +103,7 @@ describe('deriveCoachBuffsFromStyle — style profiles', () => {
       totalAttack += buffs.attackBuff;
       totalDefense += buffs.defenseBuff;
     }
-    expect(totalAttack / N).toBeGreaterThan(2);
+    expect(totalAttack / N).toBeGreaterThan(8);
     expect(totalDefense / N).toBeLessThan(0); // negative on average
   });
 
@@ -116,11 +116,14 @@ describe('deriveCoachBuffsFromStyle — style profiles', () => {
       totalAttack += buffs.attackBuff;
       totalDefense += buffs.defenseBuff;
     }
-    expect(totalDefense / N).toBeGreaterThan(2);
-    expect(totalAttack / N).toBeLessThan(0);
+    expect(totalDefense / N).toBeGreaterThan(7);
+    // The seeded defensive coaches sit at a median attack buff of 0, so the
+    // generated ones are centred on zero rather than pushed negative.
+    expect(totalAttack / N).toBeLessThan(1);
+    expect(totalDefense / N).toBeGreaterThan(totalAttack / N);
   });
 
-  it('balanced: both attackBuff and defenseBuff are mildly positive', () => {
+  it('balanced: both attackBuff and defenseBuff sit on the seeded median', () => {
     let totalAttack = 0;
     let totalDefense = 0;
     const N = 80;
@@ -131,10 +134,35 @@ describe('deriveCoachBuffsFromStyle — style profiles', () => {
     }
     const avgAtk = totalAttack / N;
     const avgDef = totalDefense / N;
-    expect(avgAtk).toBeGreaterThan(0.5);
-    expect(avgAtk).toBeLessThan(3);
-    expect(avgDef).toBeGreaterThan(0.5);
-    expect(avgDef).toBeLessThan(3);
+    expect(avgAtk).toBeGreaterThan(4);
+    expect(avgAtk).toBeLessThan(8);
+    expect(avgDef).toBeGreaterThan(4);
+    expect(avgDef).toBeLessThan(8);
+  });
+
+  it('matches the seeded roster on attack, defence and morale', () => {
+    // Seeded roster (src/edition/coach-mechanics.json, 36 coaches): attack
+    // mean 6.4, defence mean 4.9, morale median 6 with a 2~10 range. The old
+    // generator averaged 2.1 / 1.5 and capped morale at 6.
+    const N = 500;
+    const styles: CoachStyle[] = ['attacking', 'defensive', 'balanced', 'possession', 'counter'];
+    let attack = 0;
+    let defense = 0;
+    let morale = 0;
+    for (let s = 0; s < N; s++) {
+      const buffs = deriveCoachBuffsFromStyle(styles[s % styles.length], new SeededRNG(s + 9000));
+      attack += buffs.attackBuff;
+      defense += buffs.defenseBuff;
+      morale += buffs.moraleBuff;
+      expect(buffs.moraleBuff).toBeGreaterThanOrEqual(2);
+      expect(buffs.moraleBuff).toBeLessThanOrEqual(10);
+    }
+    expect(attack / N).toBeGreaterThan(5.5);
+    expect(attack / N).toBeLessThan(7.5);
+    expect(defense / N).toBeGreaterThan(4);
+    expect(defense / N).toBeLessThan(6);
+    expect(morale / N).toBeGreaterThan(5);
+    expect(morale / N).toBeLessThan(7);
   });
 
   it('every style gets a league fit, and possession leads on it', () => {
@@ -264,16 +292,95 @@ function legacyBuffs(style: CoachStyle, rng: SeededRNG) {
   };
 }
 
+/**
+ * The v4.92.0 generator, verbatim: today's competition ranges on top of the
+ * old attack / defence / morale ranges. This is the ablation baseline for the
+ * v4.93.0 range alignment.
+ */
+function v492Buffs(style: CoachStyle, rng: SeededRNG) {
+  let attackBuff = 0;
+  let defenseBuff = 0;
+  const moraleBuff = rng.nextInt(2, 6);
+  let leagueBonus = 0;
+  let cupBonus = 0;
+  const pressureResistance = rng.nextInt(40, 75);
+  let riskBias = 0;
+  const stabilityBuff = rng.nextInt(0, 5);
+  switch (style) {
+    case 'attacking':
+      attackBuff = rng.nextInt(3, 6);
+      defenseBuff = rng.nextInt(-2, 0);
+      riskBias = rng.nextInt(2, 6);
+      break;
+    case 'defensive':
+      defenseBuff = rng.nextInt(3, 6);
+      attackBuff = rng.nextInt(-2, 0);
+      riskBias = rng.nextInt(-6, -2);
+      break;
+    case 'balanced':
+      attackBuff = rng.nextInt(1, 3);
+      defenseBuff = rng.nextInt(1, 3);
+      riskBias = rng.nextInt(-1, 1);
+      break;
+    case 'possession':
+      attackBuff = rng.nextInt(1, 3);
+      defenseBuff = rng.nextInt(0, 2);
+      leagueBonus = rng.nextInt(1, 2);
+      riskBias = rng.nextInt(0, 2);
+      break;
+    case 'counter':
+      attackBuff = rng.nextInt(2, 4);
+      defenseBuff = rng.nextInt(0, 2);
+      cupBonus = rng.nextInt(1, 2);
+      riskBias = rng.nextInt(1, 3);
+      break;
+  }
+  return {
+    attackBuff,
+    defenseBuff,
+    moraleBuff,
+    leagueBuff: leagueBonus + rng.nextInt(2, 8),
+    cupBuff: cupBonus + rng.nextInt(2, 7),
+    pressureResistance,
+    riskBias,
+    stabilityBuff,
+  };
+}
+
 describe('deriveCoachBuffsFromStyle — legacy ranges', () => {
   const balance = BALANCE as unknown as Record<string, unknown>;
+  const STYLES: CoachStyle[] = ['attacking', 'defensive', 'balanced', 'possession', 'counter'];
 
-  it('reproduces v4.91.0 buffs and RNG stream when both ranges are [0, 0]', () => {
-    const originalLeague = balance.COACH_LEAGUE_BUFF_RANGE;
-    const originalCup = balance.COACH_CUP_BUFF_RANGE;
-    balance.COACH_LEAGUE_BUFF_RANGE = [0, 0];
-    balance.COACH_CUP_BUFF_RANGE = [0, 0];
+  /** The v4.92.0 attack / defence ranges, verbatim. */
+  const LEGACY_STYLE_RANGES = {
+    attacking: { attack: [3, 6], defense: [-2, 0] },
+    defensive: { attack: [-2, 0], defense: [3, 6] },
+    balanced: { attack: [1, 3], defense: [1, 3] },
+    possession: { attack: [1, 3], defense: [0, 2] },
+    counter: { attack: [2, 4], defense: [0, 2] },
+  };
+
+  function withRanges(overrides: Record<string, unknown>, run: () => void) {
+    const saved: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(overrides)) {
+      saved[key] = balance[key];
+      balance[key] = value;
+    }
     try {
-      for (const style of ['attacking', 'defensive', 'balanced', 'possession', 'counter'] as CoachStyle[]) {
+      run();
+    } finally {
+      for (const [key, value] of Object.entries(saved)) balance[key] = value;
+    }
+  }
+
+  it('reproduces v4.91.0 buffs and RNG stream when every range is switched back', () => {
+    withRanges({
+      COACH_LEAGUE_BUFF_RANGE: [0, 0],
+      COACH_CUP_BUFF_RANGE: [0, 0],
+      COACH_STYLE_BUFF_RANGES: LEGACY_STYLE_RANGES,
+      COACH_MORALE_BUFF_RANGE: [2, 6],
+    }, () => {
+      for (const style of STYLES) {
         const nextRng = new SeededRNG(4242);
         const legacyRng = new SeededRNG(4242);
         expect(deriveCoachBuffsFromStyle(style, nextRng)).toEqual(legacyBuffs(style, legacyRng));
@@ -281,9 +388,20 @@ describe('deriveCoachBuffsFromStyle — legacy ranges', () => {
         // stays byte-identical when the ranges are switched back.
         expect(nextRng.getState()).toBe(legacyRng.getState());
       }
-    } finally {
-      balance.COACH_LEAGUE_BUFF_RANGE = originalLeague;
-      balance.COACH_CUP_BUFF_RANGE = originalCup;
-    }
+    });
+  });
+
+  it('reproduces v4.92.0 buffs and RNG stream when only style and morale are switched back', () => {
+    withRanges({
+      COACH_STYLE_BUFF_RANGES: LEGACY_STYLE_RANGES,
+      COACH_MORALE_BUFF_RANGE: [2, 6],
+    }, () => {
+      for (const style of STYLES) {
+        const nextRng = new SeededRNG(4242);
+        const previousRng = new SeededRNG(4242);
+        expect(deriveCoachBuffsFromStyle(style, nextRng)).toEqual(v492Buffs(style, previousRng));
+        expect(nextRng.getState()).toBe(previousRng.getState());
+      }
+    });
   });
 });

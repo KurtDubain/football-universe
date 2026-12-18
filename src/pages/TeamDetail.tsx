@@ -4,10 +4,17 @@ import { useGameStore } from '../store/game-store';
 import { useUiSessionState } from '../app/ui-session-state';
 import {
   getCoachName,
+  getCoachStyleLabel,
   getLeagueName,
   formatForm,
 } from '../utils/format';
 import { getTeamCoachId } from '../engine/coaches/coach-lookup';
+import {
+  TEAM_IDENTITY_LABELS,
+  coachStylesByFit,
+  deriveTeamIdentity,
+  describeCoachFit,
+} from '../engine/coaches/team-identity';
 import {
   APPROACH_LABELS,
   TACTICAL_IDENTITY,
@@ -98,6 +105,9 @@ export default function TeamDetail() {
   // B3 — academy level. Same fallback shape as doctrine: a save written before
   // B3 carries no record, so read the deterministic starting state instead.
   const academy = world.academyLevels?.[id] ?? deriveInitialAcademyState();
+  // C8 — which line the club is built around, and which coach styles serve it.
+  const identity = deriveTeamIdentity(base);
+  const stylesByFit = coachStylesByFit(identity);
 
   return (
     <PageShell width="standard" className="tabular-nums">
@@ -163,6 +173,25 @@ export default function TeamDetail() {
                   <AttrBar label="深度" value={base.depth} color="bg-purple-500" />
                   <AttrBar label="声望" value={base.reputation} color="bg-sky-500" />
                 </div>
+                <p className="mt-3 text-xs leading-relaxed text-slate-400">
+                  <span className="text-slate-300">{TEAM_IDENTITY_LABELS[identity]}</span>
+                  {stylesByFit.length === 0
+                    ? '：任何教练风格都不加分也不扣分'
+                    : (
+                      <>
+                        {'：契合 '}
+                        {stylesByFit
+                          .filter(entry => entry.fit > 0)
+                          .map(entry => `${getCoachStyleLabel(entry.style)}（${describeCoachFit(entry.fit).effect}）`)
+                          .join('、')}
+                        {'；错位 '}
+                        {stylesByFit
+                          .filter(entry => entry.fit < 0)
+                          .map(entry => `${getCoachStyleLabel(entry.style)}（${describeCoachFit(entry.fit).effect}）`)
+                          .join('、')}
+                      </>
+                    )}
+                </p>
               </section>
 
               {/* Current State */}

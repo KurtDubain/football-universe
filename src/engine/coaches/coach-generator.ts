@@ -41,6 +41,12 @@ function rollRange(rng: SeededRNG, range: readonly [number, number]): number {
  * Buff numbers are rolled fresh each call so two coaches sharing a style
  * still differ in their exact stat lines.
  *
+ * Attack, defence and morale come from `BALANCE` ranges that sit on the
+ * seeded roster's per-style medians. Before v4.93.0 they were hard-coded and
+ * far lower — 2.1 attack / 1.5 defence averaged across the five styles
+ * against the seeded 6.4 / 4.9, and morale capped at 6 against 10 — so a long
+ * save decayed into a world where the coaches in post carried almost no edge.
+ *
  * Competition fit is rolled for every style from the shared ranges in
  * `BALANCE`, with the specialist style adding its bonus on top: possession
  * coaches lean towards the league, counter coaches towards the cups. Before
@@ -64,10 +70,12 @@ export function deriveCoachBuffsFromStyle(
   riskBias: number;
   stabilityBuff: number;
 } {
+  const styleRanges = BALANCE.COACH_STYLE_BUFF_RANGES[style];
+
   // Common defaults.
   let attackBuff = 0;
   let defenseBuff = 0;
-  const moraleBuff = rng.nextInt(2, 6);
+  const moraleBuff = rollRange(rng, BALANCE.COACH_MORALE_BUFF_RANGE);
   let leagueBonus = 0;
   let cupBonus = 0;
   const pressureResistance = rng.nextInt(40, 75);
@@ -76,29 +84,31 @@ export function deriveCoachBuffsFromStyle(
 
   switch (style) {
     case 'attacking':
-      attackBuff = rng.nextInt(3, 6);
-      defenseBuff = rng.nextInt(-2, 0);
+      attackBuff = rollRange(rng, styleRanges.attack);
+      defenseBuff = rollRange(rng, styleRanges.defense);
       riskBias = rng.nextInt(2, 6);
       break;
     case 'defensive':
-      defenseBuff = rng.nextInt(3, 6);
-      attackBuff = rng.nextInt(-2, 0);
+      // Defence first: that is the order the v4.91.0 generator rolled in, and
+      // the ablation baseline depends on the draw sequence staying put.
+      defenseBuff = rollRange(rng, styleRanges.defense);
+      attackBuff = rollRange(rng, styleRanges.attack);
       riskBias = rng.nextInt(-6, -2);
       break;
     case 'balanced':
-      attackBuff = rng.nextInt(1, 3);
-      defenseBuff = rng.nextInt(1, 3);
+      attackBuff = rollRange(rng, styleRanges.attack);
+      defenseBuff = rollRange(rng, styleRanges.defense);
       riskBias = rng.nextInt(-1, 1);
       break;
     case 'possession':
-      attackBuff = rng.nextInt(1, 3);
-      defenseBuff = rng.nextInt(0, 2);
+      attackBuff = rollRange(rng, styleRanges.attack);
+      defenseBuff = rollRange(rng, styleRanges.defense);
       leagueBonus = rollRange(rng, BALANCE.COACH_STYLE_COMPETITION_BONUS);
       riskBias = rng.nextInt(0, 2);
       break;
     case 'counter':
-      attackBuff = rng.nextInt(2, 4);
-      defenseBuff = rng.nextInt(0, 2);
+      attackBuff = rollRange(rng, styleRanges.attack);
+      defenseBuff = rollRange(rng, styleRanges.defense);
       cupBonus = rollRange(rng, BALANCE.COACH_STYLE_COMPETITION_BONUS);
       riskBias = rng.nextInt(1, 3);
       break;
