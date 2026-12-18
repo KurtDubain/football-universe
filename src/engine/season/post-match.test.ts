@@ -76,3 +76,58 @@ describe('coach firing wiring', () => {
     expect(fired).toBe(true);
   }, 30000);
 });
+
+/**
+ * `moraleBuff` used to be display-only. These go through the real window
+ * pipeline because a unit test on the state updater cannot see whether the
+ * caller actually hands the coach's stat over — in both the post-match drift
+ * and the rest recovery.
+ */
+describe('coach morale wiring (B4)', () => {
+  const SEED = 20260722;
+
+  function coachOf(world: GameWorld, teamId: string): string | undefined {
+    return Object.keys(world.coachStates).find(id => world.coachStates[id].currentTeamId === teamId);
+  }
+
+  /**
+   * Run a few windows with the club's morale re-pinned before each one, so the
+   * two runs see identical match inputs and only the drift differs.
+   */
+  function runWindows(moraleBuff: number, morale: number, windows = 3): number {
+    let world = initializeGameWorld(SEED);
+    const teamId = Object.keys(world.teamBases)[0];
+    const coachId = coachOf(world, teamId)!;
+    for (let step = 0; step < windows; step++) {
+      world = {
+        ...world,
+        coachBases: {
+          ...world.coachBases,
+          [coachId]: { ...world.coachBases[coachId], moraleBuff },
+        },
+        teamStates: {
+          ...world.teamStates,
+          [teamId]: { ...world.teamStates[teamId], morale, coachPressure: 0 },
+        },
+      };
+      world = executeCurrentWindow(world, { favoriteTeamIds: [], favoritePlayerIds: [] }).world;
+    }
+    return world.teamStates[teamId].morale;
+  }
+
+  it('cools a saturated squad faster under a high-morale coach', () => {
+    const high = runWindows(10, 90);
+    const none = runWindows(0, 90);
+    expect(high).toBeLessThan(none);
+    expect(Number.isInteger(high)).toBe(true);
+    expect(high).toBeGreaterThanOrEqual(15);
+  }, 30000);
+
+  it('lifts a slumping squad faster under a high-morale coach', () => {
+    const high = runWindows(10, 20);
+    const none = runWindows(0, 20);
+    expect(high).toBeGreaterThan(none);
+    expect(Number.isInteger(high)).toBe(true);
+    expect(high).toBeLessThanOrEqual(100);
+  }, 30000);
+});

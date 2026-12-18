@@ -6,6 +6,7 @@ import {
   formatFreshCoachId,
 } from './coach-generator';
 import type { CoachStyle } from '../../types/coach';
+import { BALANCE } from '../../config/balance';
 import { SeededRNG } from '../match/rng';
 
 // ── 1. id formatting ─────────────────────────────────────
@@ -136,24 +137,57 @@ describe('deriveCoachBuffsFromStyle — style profiles', () => {
     expect(avgDef).toBeLessThan(3);
   });
 
-  it('possession: nonzero leagueBuff', () => {
-    let totalLeague = 0;
+  it('every style gets a league fit, and possession leads on it', () => {
     const N = 80;
-    for (let s = 0; s < N; s++) {
-      const buffs = deriveCoachBuffsFromStyle('possession', new SeededRNG(s + 3000));
-      totalLeague += buffs.leagueBuff;
+    const means: Record<string, number> = {};
+    for (const style of ['attacking', 'defensive', 'balanced', 'possession', 'counter'] as CoachStyle[]) {
+      let total = 0;
+      for (let s = 0; s < N; s++) {
+        const buffs = deriveCoachBuffsFromStyle(style, new SeededRNG(s + 3000));
+        expect(buffs.leagueBuff).toBeGreaterThanOrEqual(2);
+        expect(buffs.leagueBuff).toBeLessThanOrEqual(10);
+        total += buffs.leagueBuff;
+      }
+      means[style] = total / N;
     }
-    expect(totalLeague / N).toBeGreaterThan(0.5);
+    const others = ['attacking', 'defensive', 'balanced', 'counter'].map(s => means[s]);
+    expect(means.possession).toBeGreaterThan(Math.max(...others));
   });
 
-  it('counter: nonzero cupBuff', () => {
-    let totalCup = 0;
+  it('every style gets a cup fit, and counter leads on it', () => {
     const N = 80;
-    for (let s = 0; s < N; s++) {
-      const buffs = deriveCoachBuffsFromStyle('counter', new SeededRNG(s + 4000));
-      totalCup += buffs.cupBuff;
+    const means: Record<string, number> = {};
+    for (const style of ['attacking', 'defensive', 'balanced', 'possession', 'counter'] as CoachStyle[]) {
+      let total = 0;
+      for (let s = 0; s < N; s++) {
+        const buffs = deriveCoachBuffsFromStyle(style, new SeededRNG(s + 4000));
+        expect(buffs.cupBuff).toBeGreaterThanOrEqual(2);
+        expect(buffs.cupBuff).toBeLessThanOrEqual(10);
+        total += buffs.cupBuff;
+      }
+      means[style] = total / N;
     }
-    expect(totalCup / N).toBeGreaterThan(0.5);
+    const others = ['attacking', 'defensive', 'balanced', 'possession'].map(s => means[s]);
+    expect(means.counter).toBeGreaterThan(Math.max(...others));
+  });
+
+  it('matches the seeded roster instead of decaying to zero', () => {
+    // The seeded coaches sit at a median of 5 for both fits; a freshly rolled
+    // coach used to land at 0 for three of the five styles.
+    const N = 400;
+    const league: number[] = [];
+    const cup: number[] = [];
+    for (let s = 0; s < N; s++) {
+      const style = (['attacking', 'defensive', 'balanced', 'possession', 'counter'] as CoachStyle[])[s % 5];
+      const buffs = deriveCoachBuffsFromStyle(style, new SeededRNG(s + 7000));
+      league.push(buffs.leagueBuff);
+      cup.push(buffs.cupBuff);
+    }
+    const average = (values: number[]) => values.reduce((sum, n) => sum + n, 0) / values.length;
+    expect(average(league)).toBeGreaterThan(4.5);
+    expect(average(league)).toBeLessThan(6);
+    expect(average(cup)).toBeGreaterThan(4);
+    expect(average(cup)).toBeLessThan(5.5);
   });
 
   it('pressureResistance always in [40, 75]', () => {
@@ -174,5 +208,82 @@ describe('deriveCoachBuffsFromStyle — determinism', () => {
     const a = deriveCoachBuffsFromStyle('attacking', new SeededRNG(2024));
     const b = deriveCoachBuffsFromStyle('attacking', new SeededRNG(2024));
     expect(a).toEqual(b);
+  });
+});
+
+// ── 5. Legacy fidelity ────────────────────────────────────
+
+/** The v4.91.0 generator, verbatim — the ablation baseline has to match it. */
+function legacyBuffs(style: CoachStyle, rng: SeededRNG) {
+  let attackBuff = 0;
+  let defenseBuff = 0;
+  const moraleBuff = rng.nextInt(2, 6);
+  let leagueBuff = 0;
+  let cupBuff = 0;
+  const pressureResistance = rng.nextInt(40, 75);
+  let riskBias = 0;
+  const stabilityBuff = rng.nextInt(0, 5);
+  switch (style) {
+    case 'attacking':
+      attackBuff = rng.nextInt(3, 6);
+      defenseBuff = rng.nextInt(-2, 0);
+      riskBias = rng.nextInt(2, 6);
+      break;
+    case 'defensive':
+      defenseBuff = rng.nextInt(3, 6);
+      attackBuff = rng.nextInt(-2, 0);
+      riskBias = rng.nextInt(-6, -2);
+      break;
+    case 'balanced':
+      attackBuff = rng.nextInt(1, 3);
+      defenseBuff = rng.nextInt(1, 3);
+      riskBias = rng.nextInt(-1, 1);
+      break;
+    case 'possession':
+      attackBuff = rng.nextInt(1, 3);
+      defenseBuff = rng.nextInt(0, 2);
+      leagueBuff = rng.nextInt(1, 2);
+      riskBias = rng.nextInt(0, 2);
+      break;
+    case 'counter':
+      attackBuff = rng.nextInt(2, 4);
+      defenseBuff = rng.nextInt(0, 2);
+      cupBuff = rng.nextInt(1, 2);
+      riskBias = rng.nextInt(1, 3);
+      break;
+  }
+  return {
+    attackBuff,
+    defenseBuff,
+    moraleBuff,
+    leagueBuff,
+    cupBuff,
+    pressureResistance,
+    riskBias,
+    stabilityBuff,
+  };
+}
+
+describe('deriveCoachBuffsFromStyle — legacy ranges', () => {
+  const balance = BALANCE as unknown as Record<string, unknown>;
+
+  it('reproduces v4.91.0 buffs and RNG stream when both ranges are [0, 0]', () => {
+    const originalLeague = balance.COACH_LEAGUE_BUFF_RANGE;
+    const originalCup = balance.COACH_CUP_BUFF_RANGE;
+    balance.COACH_LEAGUE_BUFF_RANGE = [0, 0];
+    balance.COACH_CUP_BUFF_RANGE = [0, 0];
+    try {
+      for (const style of ['attacking', 'defensive', 'balanced', 'possession', 'counter'] as CoachStyle[]) {
+        const nextRng = new SeededRNG(4242);
+        const legacyRng = new SeededRNG(4242);
+        expect(deriveCoachBuffsFromStyle(style, nextRng)).toEqual(legacyBuffs(style, legacyRng));
+        // Same number of random draws consumed, so a whole simulated world
+        // stays byte-identical when the ranges are switched back.
+        expect(nextRng.getState()).toBe(legacyRng.getState());
+      }
+    } finally {
+      balance.COACH_LEAGUE_BUFF_RANGE = originalLeague;
+      balance.COACH_CUP_BUFF_RANGE = originalCup;
+    }
   });
 });

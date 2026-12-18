@@ -68,6 +68,30 @@ export const BALANCE = {
    */
   LOSS_STREAK_PRESSURE: [0, 0, 0, 1, 3, 6],
 
+  // coach buffs
+  /**
+   * Every newly generated coach rolls a league / cup fit from these inclusive
+   * ranges, on top of the style bonus below. Before v4.92.0 only possession
+   * (league) and counter (cup) coaches got anything at all — 1~2 — so a long
+   * save decayed into a world where 75% of the coaches in post had no league
+   * fit and 88% had no cup fit, while the seeded roster sits at a median of 5
+   * for both. Existing coaches keep the values they were generated with; only
+   * coaches created from now on use these ranges.
+   */
+  COACH_LEAGUE_BUFF_RANGE: [2, 8],
+  COACH_CUP_BUFF_RANGE: [2, 7],
+  /** Extra fit for the style that specialises in that competition. */
+  COACH_STYLE_COMPETITION_BONUS: [1, 2],
+  /**
+   * Extra morale drift per point of a coach's `moraleBuff`, on top of the
+   * fixed one-per-match step back toward the 65 equilibrium. `moraleBuff` never
+   * moves morale by itself: it only sets how fast a team returns to
+   * equilibrium, in both directions — a slump recovers sooner and a hot streak
+   * cools off sooner. 0.25 puts the seeded median coach (moraleBuff 6) at 2.5
+   * per match and a freshly generated one (2~6) at 1.5~2.5.
+   */
+  MORALE_BUFF_SCALE: 0.25,
+
   // world cup cycle
   WORLD_CUP_INTERVAL: 4,
   /** Separate neutral-tournament atmosphere boost for the selected host club. */

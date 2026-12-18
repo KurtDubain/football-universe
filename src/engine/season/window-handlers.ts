@@ -6,6 +6,7 @@ import { CupState, SuperCupState, WorldCupState, ContinentalCupState, CupFixture
 import { simulateMatch } from '../match/simulator';
 import { SeededRNG } from '../match/rng';
 import { applyMatchStateChanges } from '../state-updater';
+import { getTeamCoachId } from '../coaches/coach-lookup';
 import { updateStandings } from '../standings/standings';
 import { determinePromotionRelegation, applyPlayoffResults } from '../standings/promotion-relegation';
 import { advanceLeagueCup, getLeagueCupCurrentFixtures } from '../cups/league-cup';
@@ -65,17 +66,24 @@ export function simulateFixtures(
     teamsPlayed.add(fixture.homeTeamId);
     teamsPlayed.add(fixture.awayTeamId);
 
+    // The coach's morale stat scales how fast the team drifts back to the
+    // morale equilibrium after this match (see applyMatchStateChanges).
+    const homeCoachId = getTeamCoachId(world.coachStates, fixture.homeTeamId);
+    const awayCoachId = getTeamCoachId(world.coachStates, fixture.awayTeamId);
+
     teamStates[fixture.homeTeamId] = applyMatchStateChanges(
       teamStates[fixture.homeTeamId],
       world.teamBases[fixture.homeTeamId],
       simResult.matchResult,
       true,
+      homeCoachId ? world.coachBases[homeCoachId]?.moraleBuff ?? 0 : 0,
     );
     teamStates[fixture.awayTeamId] = applyMatchStateChanges(
       teamStates[fixture.awayTeamId],
       world.teamBases[fixture.awayTeamId],
       simResult.matchResult,
       false,
+      awayCoachId ? world.coachBases[awayCoachId]?.moraleBuff ?? 0 : 0,
     );
   }
 

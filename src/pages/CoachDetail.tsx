@@ -68,9 +68,9 @@ export default function CoachDetail() {
   const buffs = [
     { label: '进攻', value: base.attackBuff, desc: '影响球队进攻能力' },
     { label: '防守', value: base.defenseBuff, desc: '影响球队防守能力' },
-    { label: '士气', value: base.moraleBuff, desc: '影响球队士气恢复' },
-    { label: '联赛', value: base.leagueBuff, desc: '联赛比赛加成' },
-    { label: '杯赛', value: base.cupBuff, desc: '杯赛比赛加成' },
+    { label: '士气', value: base.moraleBuff, desc: '决定士气回归均衡的快慢：过高或过低时都更快回到常态，不直接加减士气' },
+    { label: '联赛', value: base.leagueBuff, desc: '联赛每点 +1% 预期进球' },
+    { label: '杯赛', value: base.cupBuff, desc: '杯赛每点 +1% 预期进球' },
     { label: '稳定', value: base.stabilityBuff, desc: '影响俱乐部青训路线' },
   ];
 
@@ -213,7 +213,7 @@ export default function CoachDetail() {
           <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">教练加成</h3>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
             {buffs.map((b) => (
-              <div key={b.label} className="bg-slate-700/30 rounded-lg p-2 text-center">
+              <div key={b.label} className="bg-slate-700/30 rounded-lg p-2 text-center" title={b.desc}>
                 <div className="text-[10px] text-slate-500">{b.label}</div>
                 <div className={`text-lg font-bold ${b.value > 0 ? 'text-green-400' : b.value < 0 ? 'text-red-400' : 'text-slate-400'}`}>
                   {b.value > 0 ? '+' : ''}{b.value}

@@ -1,6 +1,7 @@
 import { namePools } from '../../edition/preset';
 const { COACH_FIRST_NAMES, COACH_SURNAMES } = namePools;
 import { CoachBase, CoachStyle } from '../../types/coach';
+import { BALANCE } from '../../config/balance';
 import { SeededRNG } from '../match/rng';
 import { derivePreferredFormation } from './tactics';
 
@@ -24,10 +25,27 @@ export function formatFreshCoachId(counter: number): string {
 }
 
 /**
+ * Roll an inclusive range, skipping the RNG entirely when the range is a
+ * single point. The skip is what lets the ablation baseline reproduce the
+ * pre-4.92.0 numbers exactly: with both competition ranges set to [0, 0] the
+ * generator consumes the same random numbers in the same order as before.
+ */
+function rollRange(rng: SeededRNG, range: readonly [number, number]): number {
+  const [min, max] = range;
+  return max > min ? rng.nextInt(min, max) : min;
+}
+
+/**
  * Style → buff distribution. Mirrors the loose tier groupings in the
  * seeded coaches config (attacking has high attack + low defense, etc).
  * Buff numbers are rolled fresh each call so two coaches sharing a style
  * still differ in their exact stat lines.
+ *
+ * Competition fit is rolled for every style from the shared ranges in
+ * `BALANCE`, with the specialist style adding its bonus on top: possession
+ * coaches lean towards the league, counter coaches towards the cups. Before
+ * v4.92.0 only those two styles got a number at all (1~2), which let the
+ * whole roster decay to zero competition fit over a long save.
  *
  * The output is a complete CoachBase minus id/name/age/rating/style — the
  * caller fills those in (the candidate-pool path uses a known peakRating;
@@ -50,8 +68,8 @@ export function deriveCoachBuffsFromStyle(
   let attackBuff = 0;
   let defenseBuff = 0;
   const moraleBuff = rng.nextInt(2, 6);
-  let leagueBuff = 0;
-  let cupBuff = 0;
+  let leagueBonus = 0;
+  let cupBonus = 0;
   const pressureResistance = rng.nextInt(40, 75);
   let riskBias = 0;
   const stabilityBuff = rng.nextInt(0, 5);
@@ -75,13 +93,13 @@ export function deriveCoachBuffsFromStyle(
     case 'possession':
       attackBuff = rng.nextInt(1, 3);
       defenseBuff = rng.nextInt(0, 2);
-      leagueBuff = rng.nextInt(1, 2);
+      leagueBonus = rollRange(rng, BALANCE.COACH_STYLE_COMPETITION_BONUS);
       riskBias = rng.nextInt(0, 2);
       break;
     case 'counter':
       attackBuff = rng.nextInt(2, 4);
       defenseBuff = rng.nextInt(0, 2);
-      cupBuff = rng.nextInt(1, 2);
+      cupBonus = rollRange(rng, BALANCE.COACH_STYLE_COMPETITION_BONUS);
       riskBias = rng.nextInt(1, 3);
       break;
   }
@@ -90,8 +108,10 @@ export function deriveCoachBuffsFromStyle(
     attackBuff,
     defenseBuff,
     moraleBuff,
-    leagueBuff,
-    cupBuff,
+    // Rolled after the style switch so the specialist bonus keeps the exact
+    // random-number position it had before the shared ranges existed.
+    leagueBuff: leagueBonus + rollRange(rng, BALANCE.COACH_LEAGUE_BUFF_RANGE),
+    cupBuff: cupBonus + rollRange(rng, BALANCE.COACH_CUP_BUFF_RANGE),
     pressureResistance,
     riskBias,
     stabilityBuff,

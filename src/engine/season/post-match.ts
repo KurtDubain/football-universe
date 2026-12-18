@@ -80,7 +80,10 @@ export function runPostMatchProcessing(
   // ── Rest recovery for teams that did not play ────────────────
   for (const teamId of getAllTeamIds(teamStates)) {
     if (!teamsPlayed.has(teamId)) {
-      teamStates[teamId] = applyRestRecovery(teamStates[teamId]);
+      // The coach's morale stat scales the drift back to equilibrium here too.
+      const restingCoachId = getTeamCoachId(coachStates, teamId);
+      const restingMoraleBuff = restingCoachId ? world.coachBases[restingCoachId]?.moraleBuff ?? 0 : 0;
+      teamStates[teamId] = applyRestRecovery(teamStates[teamId], restingMoraleBuff);
     }
   }
 

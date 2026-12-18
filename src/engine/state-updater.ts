@@ -5,12 +5,18 @@ import { BALANCE } from '../config/balance';
 
 /**
  * Apply post-match state changes to a team.
+ *
+ * `moraleBuff` is the coach's morale stat. It never moves morale on its own:
+ * it scales the drift back toward the 65 equilibrium, so a high-morale coach
+ * both recovers a slump faster and cools a hot streak faster. Omitting it (or
+ * passing 0) keeps the pre-4.92.0 behaviour exactly.
  */
 export function applyMatchStateChanges(
   currentState: TeamState,
   teamBase: TeamBase,
   result: MatchResult,
   isHome: boolean,
+  moraleBuff = 0,
 ): TeamState {
   const goalsFor = isHome
     ? result.homeGoals + (result.etHomeGoals ?? 0)
@@ -36,10 +42,13 @@ export function applyMatchStateChanges(
   } else {
     morale += BALANCE.DRAW_MORALE;
   }
-  // Morale naturally drifts toward 65 (equilibrium)
-  if (morale > 75) morale -= 1;
-  if (morale < 45) morale += 1;
-  morale = clamp(morale, 15, 100);
+  // Morale naturally drifts toward 65 (equilibrium); the coach's morale stat
+  // sets how fast. Rounded so morale stays a whole number like every other
+  // delta here.
+  const driftStep = 1 + Math.max(0, moraleBuff) * BALANCE.MORALE_BUFF_SCALE;
+  if (morale > 75) morale -= driftStep;
+  if (morale < 45) morale += driftStep;
+  morale = clamp(Math.round(morale), 15, 100);
 
   // --- Fatigue ---
   let fatigue = currentState.fatigue + BALANCE.MATCH_FATIGUE;
@@ -89,14 +98,21 @@ export function applyMatchStateChanges(
 
 /**
  * Apply recovery for teams that didn't play in a window.
+ *
+ * Same contract as {@link applyMatchStateChanges}: `moraleBuff` only scales
+ * the drift toward the 65 equilibrium, in both directions.
  */
-export function applyRestRecovery(state: TeamState): TeamState {
+export function applyRestRecovery(state: TeamState, moraleBuff = 0): TeamState {
+  const bonus = Math.max(0, moraleBuff) * BALANCE.MORALE_BUFF_SCALE;
+  let morale = state.morale;
+  // Morale drifts toward 65 during rest
+  if (morale < 65) morale += 2 + bonus;
+  if (morale > 75) morale -= bonus;
   return {
     ...state,
     fatigue: clamp(state.fatigue - BALANCE.FATIGUE_RECOVERY, 0, 100),
     squadHealth: clamp(state.squadHealth + 4, 0, 100),
-    // Morale drifts toward 65 during rest
-    morale: clamp(state.morale + (state.morale < 65 ? 2 : 0), 0, 100),
+    morale: clamp(Math.round(morale), 0, 100),
   };
 }
 
