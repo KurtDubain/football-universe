@@ -124,7 +124,17 @@ export const PRODUCTION_PERFORMANCE_BUDGETS = {
     // and the tag chunk is initial, so both are hoisted into the initial
     // precache set. Measured precache bytes are just over 2,088,000 against the
     // 2,150,000 cap, so only the entry count moved.
-    entries: 94,
+    //
+    // 94 → 96 for v4.89.0, the same shared-chunk extraction as every move
+    // above. InfoHint-*.js (5,407 bytes) carries the new ? explainer and the
+    // club trophy chip, which the team, player and coach pages all render, and
+    // retirement-archive-*.js (1,227 bytes) follows them into those three route
+    // chunks because the club-honours derivation reads RECENT_RETIREMENT_LIMIT
+    // from it for the tooltip copy. Measured on the audit build: precache bytes
+    // 2,126,571 against the 2,150,000 cap, CSS 203,973 against 204,000 and
+    // initial JS 513,990 / 174,260 gzipped against 515,000 / 176,000, so only
+    // the entry count moved.
+    entries: 96,
     bytes: 2_150_000,
   },
 } as const;

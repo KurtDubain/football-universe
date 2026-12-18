@@ -43,6 +43,7 @@ import { Icon, type IconName } from '../components/Icon';
 import { OutcomeMark, TrophyMark, type CompetitionIdentityKey } from '../components/FootballIdentity';
 import { EmptyState, PageShell, Panel, SegmentedControl } from '../components/ui';
 import NarrativeThread from '../components/NarrativeThread';
+import ClubHallOfFame from '../components/ClubHallOfFame';
 import { buildTeamNarrativeThread } from '../engine/observation/narrative-threads';
 
 /**
@@ -52,7 +53,7 @@ import { buildTeamNarrativeThread } from '../engine/observation/narrative-thread
  */
 const FIRE_SALE_PRICE_LABEL = `${Math.round(FIRE_SALE_PRICE_MIN * 100)}%–${Math.round(FIRE_SALE_PRICE_MAX * 100)}%`;
 
-type TeamSection = 'overview' | 'squad' | 'history';
+type TeamSection = 'overview' | 'squad' | 'history' | 'hall';
 
 export default function TeamDetail() {
   const { id } = useParams<{ id: string }>();
@@ -140,6 +141,7 @@ export default function TeamDetail() {
           { value: 'overview', label: '概览' },
           { value: 'squad', label: '阵容' },
           { value: 'history', label: '历史' },
+          { value: 'hall', label: '名人堂' },
         ]}
       />
 
@@ -452,6 +454,8 @@ export default function TeamDetail() {
           <SquadRoster teamId={id} />
         </>
       )}
+
+      {section === 'hall' && <ClubHallOfFame teamId={id} />}
     </PageShell>
   );
 }

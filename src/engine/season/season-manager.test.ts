@@ -652,7 +652,12 @@ describe('executeCurrentWindow', () => {
 
     expect(world.seasonState.seasonNumber).toBeGreaterThanOrEqual(3);
     expect(turns).toBeLessThan(220);
-  });
+    // Two full seasons with a whole-world validation after every window take
+    // about 3.6 s on a fast machine and crossed the default 5 s budget on a
+    // loaded CI runner (5,098 ms), so the budget is explicit rather than
+    // inherited. The assertions are unchanged: this only stops a slow runner
+    // from failing a test that passes.
+  }, 30_000);
 });
 
 describe('continental cup windows', () => {

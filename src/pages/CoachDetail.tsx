@@ -10,6 +10,7 @@ import {
 } from '../engine/coaches/tactics';
 import NarrativeThread from '../components/NarrativeThread';
 import { EmptyState } from '../components/ui';
+import ClubTrophyChip from '../components/ClubTrophyChip';
 import { buildCoachNarrativeThread } from '../engine/observation/narrative-threads';
 
 export default function CoachDetail() {
@@ -398,28 +399,37 @@ export default function CoachDetail() {
             {career.map((entry, i) => {
               const entryTeam = world.teamBases[entry.teamId];
               return (
-                <div key={i} className="px-4 py-3 flex items-center gap-3">
-                  {entryTeam && (
-                    <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: entryTeam.color }} />
+                <div key={i} className="px-4 py-3">
+                  <div className="flex items-center gap-3">
+                    {entryTeam && (
+                      <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: entryTeam.color }} />
+                    )}
+                    <div className="flex-1 min-w-0">
+                      <Link to={`/team/${entry.teamId}`} className="text-sm text-slate-200 hover:text-blue-400">
+                        {entry.teamName}
+                      </Link>
+                      <p className="text-[11px] text-slate-500">
+                        S{entry.fromSeason}{entry.toSeason !== null ? ` - S${entry.toSeason}` : ' - 至今'}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {entry.fired && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-red-900/40 text-red-400">解雇</span>
+                      )}
+                      {entry.trophies.length > 0 && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-900/40 text-amber-300">
+                          {entry.trophies.length} 冠
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  {entry.trophies.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1">
+                      {entry.trophies.map((trophy) => (
+                        <ClubTrophyChip key={`${trophy.type}:${trophy.seasonNumber}`} trophy={trophy} />
+                      ))}
+                    </div>
                   )}
-                  <div className="flex-1 min-w-0">
-                    <Link to={`/team/${entry.teamId}`} className="text-sm text-slate-200 hover:text-blue-400">
-                      {entry.teamName}
-                    </Link>
-                    <p className="text-[11px] text-slate-500">
-                      S{entry.fromSeason}{entry.toSeason !== null ? ` - S${entry.toSeason}` : ' - 至今'}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {entry.fired && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-red-900/40 text-red-400">解雇</span>
-                    )}
-                    {entry.trophies.length > 0 && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-900/40 text-amber-300">
-                        {entry.trophies.length} 冠
-                      </span>
-                    )}
-                  </div>
                 </div>
               );
             })}

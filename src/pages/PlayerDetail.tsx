@@ -31,6 +31,9 @@ import {
 import NarrativeThread from '../components/NarrativeThread';
 import { buildPlayerNarrativeThread } from '../engine/observation/narrative-threads';
 import { playerCareerAwards } from '../engine/players/player-honors';
+import { CLUB_HONOR_LIMITS, playerClubStints } from '../engine/honors/club-honors';
+import ClubTrophyChip from '../components/ClubTrophyChip';
+import InfoHint from '../components/InfoHint';
 
 const TAG_HINT: Record<PlayerTag, string> = {
   loyal:        '忠诚 — 永不被豪门挖角',
@@ -476,6 +479,9 @@ function PlayerDetailContent({ world, uuid }: { world: GameWorld; uuid: string }
       {/* Awards (career) */}
       <AwardsSection world={world} playerUuid={uuid!} />
 
+      {/* Club trophies won while on the roster */}
+      <ClubHonorsSection world={world} playerUuid={uuid!} />
+
       {/* Per-season career history table (v19) */}
       <CareerHistorySection world={world} playerUuid={uuid!} />
 
@@ -584,6 +590,57 @@ function AwardsSection({ world, playerUuid }: { world: ReturnType<typeof useGame
             </div>
           );
         })}
+      </div>
+    </div>
+  );
+}
+
+/** 随队拿到的俱乐部奖杯，按俱乐部分组；与个人奖项分开陈列。 */
+function ClubHonorsSection({ world, playerUuid }: { world: ReturnType<typeof useGameStore.getState>['world']; playerUuid: string }) {
+  const stints = useMemo(
+    () => (world ? playerClubStints(world, playerUuid).filter(stint => stint.trophies.length > 0) : []),
+    [world, playerUuid],
+  );
+  if (stints.length === 0) return null;
+  const total = stints.reduce((sum, stint) => sum + stint.trophies.length, 0);
+  return (
+    <div id="club-honors" className="scroll-mt-4 bg-[var(--surface-panel)] rounded-lg border border-slate-700/60 p-4">
+      <div className="mb-3 flex items-center gap-2">
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400 inline-flex items-center gap-1">
+          <Icon name="trophy" size={14} accent="#fbbf24" /> 随队荣誉 ({total})
+        </h3>
+        <InfoHint label="随队荣誉的数据说明">
+          这里只列随球队拿到的俱乐部奖杯，个人奖项在上方。
+          <br />
+          判定方式：把球员的逐季效力记录与球队奖杯柜按赛季对上。
+          <br />
+          逐季数据只保留最近 {CLUB_HONOR_LIMITS.playerHistorySeasons} 季，更早的赛季只剩退役档案里的赛季号。
+          <br />
+          零出场的赛季不写入逐季数据，那种赛季的奖杯只能靠退役档案补上，仍在踢的球员可能整季缺记。
+          <br />
+          转会记录只保留最近 {CLUB_HONOR_LIMITS.transferSeasons} 季，更早的「赛季末才加盟」排除不掉，那些奖杯画成虚线。
+        </InfoHint>
+      </div>
+      <div className="space-y-2.5">
+        {stints.map(stint => (
+          <div key={stint.teamId}>
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <Link to={`/team/${stint.teamId}`} className="text-xs font-medium text-slate-200 hover:text-blue-300">
+                {stint.teamName}
+              </Link>
+              <span className="text-[11px] text-slate-500">效力 {stint.seasons.length} 季</span>
+            </div>
+            <div className="mt-1 flex flex-wrap gap-1">
+              {stint.trophies.map(trophy => (
+                <ClubTrophyChip
+                  key={`${trophy.type}:${trophy.seasonNumber}`}
+                  trophy={trophy}
+                  unverified={stint.unverifiedSeasons.includes(trophy.seasonNumber)}
+                />
+              ))}
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -1018,6 +1075,7 @@ function RetiredPlayerView({
 
       {/* Awards + transfer history for retired players too */}
       <AwardsSection world={world} playerUuid={retired.uuid} />
+      <ClubHonorsSection world={world} playerUuid={retired.uuid} />
       <CareerHistorySection world={world} playerUuid={retired.uuid} />
       <TransferHistorySection world={world} playerUuid={retired.uuid} />
 

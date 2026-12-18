@@ -1,7 +1,7 @@
 {
   "name": "football-universe",
   "private": true,
-  "version": "4.88.2",
+  "version": "4.89.0",
   "type": "module",
   "packageManager": "pnpm@10.34.5",
   "engines": {
@@ -85,12 +85,12 @@
     "verify:full": "pnpm build:audit && BUILD_TARGET=audit pnpm budgets:check && tsx scripts/run-browser-audit-suite.ts full"
   },
   "dependencies": {
-    "i18next": "^26.1.0",
+    "i18next": "^26.3.4",
     "lz-string": "^1.5.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "react-i18next": "^17.0.7",
-    "react-router-dom": "^7.18.2",
+    "react-router-dom": "^7.18.5",
     "zustand": "^5.0.12"
   },
   "devDependencies": {
