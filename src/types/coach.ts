@@ -1,4 +1,5 @@
 import { Trophy } from './team';
+import type { PlayerTag } from './player';
 
 export type CoachStyle = 'attacking' | 'defensive' | 'balanced' | 'possession' | 'counter';
 
@@ -50,6 +51,15 @@ export interface CoachBase {
    * Hard retirement cap at 72.
    */
   age: number;
+  /**
+   * Personality tags inherited from a playing career (v4.94.0, D11). Only
+   * coaches promoted out of the candidate pool carry them — seeded, freshly
+   * generated and caretaker coaches have none, and saves written before
+   * v4.94.0 simply omit the field. The tags move renewal / voluntary-departure
+   * / retirement probabilities and nothing else: no rating, buff or tactic
+   * ever reads them.
+   */
+  tags?: PlayerTag[];
 }
 
 export interface CoachState {
@@ -96,6 +106,12 @@ export interface CoachCandidate {
   peakRating: number;
   enteredPoolSeason: number;
   style: CoachStyle;
+  /**
+   * The player's personality tags at the moment of retirement, carried over
+   * when the candidate is promoted to a coach. Optional: pool entries written
+   * before v4.94.0 have no tags, and those coaches behave exactly as before.
+   */
+  tags?: PlayerTag[];
 }
 
 /**

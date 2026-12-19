@@ -33,6 +33,7 @@ import { getAllTeamIds, createNewsId, cnRoundLabel } from './helpers';
 import { GameWorld, NewsItem } from './season-manager';
 import { processCoachFiring } from '../coaches/coach-hiring';
 import { getTeamCoachId } from '../coaches/coach-lookup';
+import { renewChanceWithTags, trophyExitChanceWithTags } from '../coaches/coach-tags';
 import { computeSelectedPlayerBoosts } from '../players/player-boosts';
 import { deriveTeamOverall } from '../team-overall';
 import { applyEventEffect } from '../events';
@@ -1279,8 +1280,11 @@ export function handleSeasonEnd(world: GameWorld, options?: { favoriteTeamIds?: 
     const wonMajor = teamId === league1Champion || teamId === leagueCupWinner || teamId === superCupWinner;
     if (!wonMajor) continue;
 
-    // 8% chance per major trophy won
-    if (rng.next() >= 0.08) continue;
+    // 8% chance per major trophy won. D11 bends the threshold by the playing
+    // tags a pool-promoted coach inherited (loyal stays, wanderer / ambitious
+    // leave) — same single draw as before, so an untagged coach replays exactly.
+    const exitChance = trophyExitChanceWithTags(0.08, coach);
+    if (rng.next() >= exitChance) continue;
 
     // Coach voluntarily leaves — read from LOCAL coachStates so iterations
     // earlier in this loop are visible (the new hire from the previous team
@@ -1342,7 +1346,11 @@ export function handleSeasonEnd(world: GameWorld, options?: { favoriteTeamIds?: 
     const ratio = total > 0 ? pos / total : 1;
     const wonTrophy = teamId === league1Champion || teamId === leagueCupWinner || teamId === superCupWinner;
 
-    const renewChance = wonTrophy ? 0.85 : ratio <= 0.3 ? 0.70 : ratio <= 0.6 ? 0.45 : 0.25;
+    const baseRenewChance = wonTrophy ? 0.85 : ratio <= 0.3 ? 0.70 : ratio <= 0.6 ? 0.45 : 0.25;
+    // D11 — inherited playing tags tilt the renewal (loyal / leader stay,
+    // mercenary / wanderer / ambitious look elsewhere). Threshold shift only:
+    // the draw below is the same one the ladder has always used.
+    const renewChance = renewChanceWithTags(baseRenewChance, coachBases[coachId]);
 
     if (rng.next() < renewChance) {
       const extension = wonTrophy ? rng.nextInt(2, 3) : rng.nextInt(1, 2);

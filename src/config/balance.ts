@@ -138,6 +138,23 @@ export const BALANCE = {
   COACH_STYLE_FIT_EDGE: 2,
   COACH_STYLE_FIT_HIRING_WEIGHT: 3,
 
+  /**
+   * D11 — a coach promoted out of the retired-player pool keeps the
+   * personality tags he played with, and those tags move three probabilities:
+   * contract renewal, walking away after a trophy, and retirement.
+   *
+   * They never touch rating, buffs, tactics or the match model, and they add
+   * no RNG draw — every tag is an offset on a threshold the engine already
+   * rolls against, so a save that predates v4.94.0 replays identically.
+   * Setting this weight to 0 reproduces the pre-D11 behaviour draw for draw.
+   *
+   * The three shift tables live in `src/engine/coaches/coach-tags.ts` next to
+   * their only consumer: the first-screen JS budget has 69 bytes of headroom
+   * and BALANCE is carried by the initial graph, where three more object
+   * literals measured 244 bytes — over the line.
+   */
+  COACH_TAG_EFFECT_WEIGHT: 1,
+
   // world cup cycle
   WORLD_CUP_INTERVAL: 4,
   /** Separate neutral-tournament atmosphere boost for the selected host club. */

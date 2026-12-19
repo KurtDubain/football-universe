@@ -3,7 +3,7 @@ import { CoachCandidate, CoachStyle } from '../../types/coach';
 import { TeamBase } from '../../types/team';
 import { SeededRNG } from '../match/rng';
 import { GameWorld } from '../season/season-manager';
-import { peakAgeBandForTags, rollStyleTagForUuid, rollTagsForUuid } from './tags';
+import { peakAgeBandForTags, rollStyleTagForUuid, rollTagsForUuid, getPlayerTags } from './tags';
 import { pickPlayerName } from '../../config/player-names';
 import { computeCurrentRating } from './development';
 import { computeInitialMarketValue } from '../economy/market-value';
@@ -603,6 +603,9 @@ export function processRetirements(
           peakRating: peak,
           enteredPoolSeason: seasonNumber,
           style: deriveCoachStyle(p.position, rng),
+          // D11 — the personality he played with follows him to the touchline.
+          // Read through getPlayerTags so the legacy single-tag shape counts.
+          tags: [...getPlayerTags(p)],
         };
         if (coachCandidatePool.length >= COACH_POOL_CAP) {
           // Evict oldest by enteredPoolSeason (tie-break: insertion order — the

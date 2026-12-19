@@ -4,6 +4,8 @@ import { SeededRNG } from '../match/rng';
 import { GameWorld } from '../season/season-manager';
 import { generateFreshCoach, formatCandidateCoachId, deriveCoachBuffsFromStyle } from './coach-generator';
 import { derivePreferredFormation } from './tactics';
+import { retirementAgeShift } from './coach-tags';
+import type { PlayerTag } from '../../types/player';
 
 /**
  * Hard age cap. At or above this age, retirement is forced regardless of
@@ -30,9 +32,16 @@ export const COACH_REPLACEMENT_FROM_POOL_RATIO = 0.5;
  *   if age < 60          → 0
  *   if age >= 72         → 1.0   (hard cap)
  *   else
- *     base = (age - 60) / 12
+ *     base = (age + tagShift - 60) / 12
  *     base -= max(0, rating - 80) / 100   (legends play longer, Ferguson-style)
  *     return clamp(base, 0, 0.95)
+ *
+ * `tags` (D11, v4.94.0) are the playing personality tags a pool-promoted coach
+ * brought with him: `early_peak` shifts the ramp two years older (he hangs up
+ * sooner), `late_bloomer` two years younger. The REAL age still decides the 60
+ * floor and the 72 hard cap, so no tag can retire a 55-year-old or keep a
+ * 73-year-old in post. Omitting the argument — every coach in a save written
+ * before v4.94.0 — leaves the formula exactly as it was.
  *
  * Examples (rating 75):
  *   age 60 → 0
@@ -41,10 +50,11 @@ export const COACH_REPLACEMENT_FROM_POOL_RATIO = 0.5;
  *   age 70 → 0.83
  *   age 72 → 1.00
  */
-export function retireChance(age: number, rating: number): number {
+export function retireChance(age: number, rating: number, tags?: readonly PlayerTag[]): number {
   if (age < COACH_RETIREMENT_MIN_AGE) return 0;
   if (age >= COACH_HARD_AGE_CAP) return 1.0;
-  let base = (age - COACH_RETIREMENT_MIN_AGE) / 12;
+  const effectiveAge = age + retirementAgeShift({ tags });
+  let base = (effectiveAge - COACH_RETIREMENT_MIN_AGE) / 12;
   base -= Math.max(0, rating - 80) / 100;
   return Math.max(0, Math.min(0.95, base));
 }
@@ -123,6 +133,9 @@ export function pickReplacement(
       stabilityBuff: buffs.stabilityBuff,
       age: 38 + rng.nextInt(0, 5), // freshly-retired player → 38-43
     };
+    // D11 — the playing tags travel with him. Copied, never aliased: the pool
+    // entry can outlive this coach object in a save.
+    if (cand.tags && cand.tags.length > 0) coach.tags = [...cand.tags];
     coach.preferredFormation = derivePreferredFormation(coach);
     const state: CoachState = {
       id: coachId,
@@ -231,7 +244,7 @@ export function processCoachRetirements(
     const age = base.age ?? 50;
     if (age < COACH_RETIREMENT_MIN_AGE) continue; // fast path
     const forced = age >= COACH_HARD_AGE_CAP;
-    const chance = retireChance(age, base.rating);
+    const chance = retireChance(age, base.rating, base.tags);
     const roll = rng.next();
     if (forced || roll < chance) {
       candidates.push({ coachId, base, state, chance, forced });

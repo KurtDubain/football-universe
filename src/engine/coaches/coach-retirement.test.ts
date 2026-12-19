@@ -9,6 +9,7 @@ import {
 } from './coach-retirement';
 import type { GameWorld } from '../season/season-manager';
 import type { CoachBase, CoachState } from '../../types/coach';
+import type { PlayerTag } from '../../types/player';
 import type { TeamBase } from '../../types/team';
 import { SeededRNG } from '../match/rng';
 
@@ -421,5 +422,85 @@ describe('processCoachRetirements — determinism', () => {
     const r2 = processCoachRetirements(w2, new SeededRNG(1234));
     expect(r1.retirements.map((r) => r.id)).toEqual(r2.retirements.map((r) => r.id));
     expect(r1.newHires.map((h) => h.coach.id)).toEqual(r2.newHires.map((h) => h.coach.id));
+  });
+});
+
+// ── 7. D11 — inherited playing tags ──────────────────────────
+
+describe('pickReplacement — inherited tags (D11)', () => {
+  it('copies the candidate tags onto the promoted coach', () => {
+    const team = makeTeam('t1');
+    const pool: GameWorld['coachCandidatePool'] = [
+      {
+        uuid: 'p-100', name: 'A', fromTeamId: 't0', peakRating: 90,
+        enteredPoolSeason: 1, style: 'balanced', tags: ['loyal', 'leader'],
+      },
+    ];
+    let r: ReturnType<typeof pickReplacement> | null = null;
+    for (let s = 0; s < 30; s++) {
+      const candidate = pickReplacement('t1', team, 5, [...pool], 0, new SeededRNG(s));
+      if (candidate.source === 'candidate') { r = candidate; break; }
+    }
+    expect(r).not.toBeNull();
+    expect(r!.coach.tags).toEqual(['loyal', 'leader']);
+    // Copied, never aliased — the pool entry keeps its own array.
+    expect(r!.coach.tags).not.toBe(pool[0].tags);
+  });
+
+  it('leaves freshly generated coaches and legacy pool entries untagged', () => {
+    const team = makeTeam('t1');
+    const fresh = pickReplacement('t1', team, 5, [], 3, new SeededRNG(11));
+    expect(fresh.source).toBe('fresh');
+    expect(fresh.coach.tags).toBeUndefined();
+
+    const legacyPool: GameWorld['coachCandidatePool'] = [
+      { uuid: 'p-200', name: 'B', fromTeamId: 't0', peakRating: 88, enteredPoolSeason: 2, style: 'counter' },
+    ];
+    let r: ReturnType<typeof pickReplacement> | null = null;
+    for (let s = 0; s < 30; s++) {
+      const candidate = pickReplacement('t1', team, 5, [...legacyPool], 0, new SeededRNG(s));
+      if (candidate.source === 'candidate') { r = candidate; break; }
+    }
+    expect(r).not.toBeNull();
+    expect(r!.coach.tags).toBeUndefined();
+  });
+});
+
+describe('processCoachRetirements — inherited tags (D11)', () => {
+  /** How many of 200 seeds retire a single 65-year-old, rating-70 coach. */
+  function retireCount(tags: PlayerTag[] | undefined): number {
+    let count = 0;
+    for (let s = 1; s <= 200; s++) {
+      const world = buildWorld({
+        coaches: [{ coach: makeCoach('c1', { age: 65, rating: 70, tags }), teamId: 't1' }],
+      });
+      if (processCoachRetirements(world, new SeededRNG(s)).retirements.length > 0) count++;
+    }
+    return count;
+  }
+
+  it('early_peak hangs up more often than untagged, late_bloomer less', () => {
+    const early = retireCount(['early_peak']);
+    const plain = retireCount(undefined);
+    const late = retireCount(['late_bloomer']);
+    expect(early).toBeGreaterThan(plain);
+    expect(plain).toBeGreaterThan(late);
+  });
+
+  it('an untagged coach rolls exactly as a legacy save would', () => {
+    // The field simply absent vs present-but-empty must be indistinguishable.
+    let absent = 0;
+    let empty = 0;
+    for (let s = 1; s <= 100; s++) {
+      const legacy = buildWorld({
+        coaches: [{ coach: makeCoach('c1', { age: 65, rating: 70 }), teamId: 't1' }],
+      });
+      const tagged = buildWorld({
+        coaches: [{ coach: makeCoach('c1', { age: 65, rating: 70, tags: [] }), teamId: 't1' }],
+      });
+      if (processCoachRetirements(legacy, new SeededRNG(s)).retirements.length > 0) absent++;
+      if (processCoachRetirements(tagged, new SeededRNG(s)).retirements.length > 0) empty++;
+    }
+    expect(empty).toBe(absent);
   });
 });

@@ -1047,3 +1047,49 @@ describe('applyFreeAgentReplacements', () => {
   });
 });
 
+// ── D11 — coach candidates inherit playing tags ────────────────
+
+describe('processRetirements — coach candidates inherit playing tags (D11)', () => {
+  it('carries the retiring player tags onto the pool entry', () => {
+    const team = makeTeam('t1');
+    const squad: Player[] = [
+      makePlayer('p-tagged', 't1', {
+        age: HARD_AGE_CAP, peakRating: 90, position: 'FW', number: 9,
+        tags: ['loyal', 'leader'],
+      }),
+    ];
+    let verified = false;
+    for (let seed = 1; seed < 80; seed++) {
+      const result = processRetirements(buildWorld({ team, squad }), new SeededRNG(seed));
+      if (result.candidatesAdded.length === 0) continue;
+      expect(result.candidatesAdded[0].tags).toEqual(['loyal', 'leader']);
+      verified = true;
+      break;
+    }
+    expect(verified).toBe(true);
+  });
+
+  it('folds the legacy single-tag shape in and leaves untagged players empty', () => {
+    const team = makeTeam('t1');
+    const squad: Player[] = [
+      makePlayer('p-legacy', 't1', {
+        age: HARD_AGE_CAP, peakRating: 90, position: 'MF', number: 10, tag: 'wanderer',
+      }),
+      makePlayer('p-plain', 't1', {
+        age: HARD_AGE_CAP, peakRating: 90, position: 'DF', number: 4,
+      }),
+    ];
+    let sawLegacy = false;
+    let sawPlain = false;
+    for (let seed = 1; seed < 80 && !(sawLegacy && sawPlain); seed++) {
+      const result = processRetirements(buildWorld({ team, squad }), new SeededRNG(seed));
+      for (const cand of result.candidatesAdded) {
+        if (cand.uuid === 'p-legacy') { expect(cand.tags).toEqual(['wanderer']); sawLegacy = true; }
+        if (cand.uuid === 'p-plain') { expect(cand.tags).toEqual([]); sawPlain = true; }
+      }
+    }
+    expect(sawLegacy).toBe(true);
+    expect(sawPlain).toBe(true);
+  });
+});
+
