@@ -1324,16 +1324,13 @@ function FinancePanel({ teamId }: { teamId: string }) {
           ⚠ 财政告急 — 赛季结束时将以市价 {FIRE_SALE_PRICE_LABEL} 的随机价格被迫甩卖一名身价 €30M+ 球员（若有顶级买家），现金只能部分缓解。
         </div>
       )}
-      {/* Current season running totals */}
-      <div className="px-4 py-2 border-b border-slate-700/60 grid grid-cols-2 gap-x-4 gap-y-1 text-[11px]">
-        <div>
-          <span className="text-slate-500">本季收入累计:</span>{' '}
-          <span className="text-emerald-300">{formatMoney(fin.totalIncome)}</span>
-        </div>
-        <div>
-          <span className="text-slate-500">本季支出累计:</span>{' '}
-          <span className="text-red-300">{formatMoney(-fin.totalExpense, { zero: '—' })}</span>
-        </div>
+      {/* Season flows land in one settlement pass, so there is no live running
+          total to show mid-season. The panel used to print `totalIncome` /
+          `totalExpense`, which are only ever non-zero inside the settlement
+          itself and read €0M for the whole season — the archived rows below
+          are the real record. */}
+      <div className="px-4 py-2 border-b border-slate-700/60 text-[11px] text-slate-500">
+        奖金、转播、工资与转会费在赛季结算时一次性入账，本季收支要到赛季结束后出现在下表。
       </div>
       {reversed.length === 0 ? (
         <div className="px-4 py-3 text-xs text-slate-500">

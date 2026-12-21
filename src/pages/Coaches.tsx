@@ -7,7 +7,7 @@ import { PageHeader, SegmentedControl } from '../components/ui';
 import { derivePreferredFormation } from '../engine/coaches/tactics';
 
 type SortKey = 'rating' | 'name' | 'trophies' | 'pressure';
-type FilterTab = 'all' | 'employed' | 'unemployed';
+type FilterTab = 'all' | 'employed' | 'unemployed' | 'retired';
 
 export default function Coaches() {
   const world = useGameStore((s) => s.world);
@@ -23,13 +23,19 @@ export default function Coaches() {
     const career = world.coachCareers[base.id] ?? [];
     const team = state?.currentTeamId ? world.teamBases[state.currentTeamId] : null;
     const teamState = state?.currentTeamId ? world.teamStates[state.currentTeamId] : null;
-    return { base, state, trophies, career, team, teamState };
+    // Career entries are per stint, so two spells at the same club are two
+    // entries — the row used to call that "执教 2 队".
+    const clubsCoached = new Set(career.map((entry) => entry.teamId)).size;
+    return { base, state, trophies, career, clubsCoached, team, teamState };
   });
 
-  // Filter
+  // Filter — a retired coach is flagged `isUnemployed` by the retirement
+  // pipeline so they can never be re-hired; the list used to read that flag
+  // alone and file them under 空闲/待业.
   const filtered = coaches.filter((c) => {
     if (filter === 'employed') return !c.state?.isUnemployed;
-    if (filter === 'unemployed') return c.state?.isUnemployed;
+    if (filter === 'unemployed') return !!c.state?.isUnemployed && !c.state?.retired;
+    if (filter === 'retired') return !!c.state?.retired;
     return true;
   });
 
@@ -45,7 +51,8 @@ export default function Coaches() {
   });
 
   const employed = coaches.filter(c => !c.state?.isUnemployed);
-  const unemployed = coaches.filter(c => c.state?.isUnemployed);
+  const unemployed = coaches.filter(c => c.state?.isUnemployed && !c.state?.retired);
+  const retired = coaches.filter(c => c.state?.retired);
 
   // Style label colors
   const styleColor: Record<string, string> = {
@@ -61,7 +68,7 @@ export default function Coaches() {
       {/* Header */}
       <PageHeader
         title="教练中心"
-        description={`${employed.length} 名在职 · ${unemployed.length} 名空闲`}
+        description={`${employed.length} 名在职 · ${unemployed.length} 名空闲 · ${retired.length} 名已退役`}
         actions={
           <select
             aria-label="教练排序方式"
@@ -86,12 +93,13 @@ export default function Coaches() {
           { value: 'all', label: `全部 (${coaches.length})` },
           { value: 'employed', label: `在职 (${employed.length})` },
           { value: 'unemployed', label: `空闲 (${unemployed.length})` },
+          { value: 'retired', label: `已退役 (${retired.length})` },
         ]}
       />
 
       {/* Coach list */}
       <div className="space-y-2">
-        {filtered.map(({ base, state, trophies, career, team, teamState }) => {
+        {filtered.map(({ base, state, trophies, clubsCoached, team, teamState }) => {
           const pressure = teamState?.coachPressure ?? 0;
           const pressureLabel = Math.round(pressure * 10) / 10;
           const pressureColor = pressure > 60 ? 'text-red-400' : pressure > 35 ? 'text-amber-400' : 'text-green-400';
@@ -116,9 +124,11 @@ export default function Coaches() {
                     <span className={`shrink-0 text-[10px] px-1.5 py-0.5 rounded ${styleColor[base.style] ?? 'bg-slate-700 text-slate-400'}`}>
                       {getCoachStyleLabel(base.style)}
                     </span>
-                    {state?.isUnemployed && (
+                    {state?.retired ? (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-900/50 text-amber-300">已退役</span>
+                    ) : state?.isUnemployed ? (
                       <span className="text-[10px] px-1.5 py-0.5 rounded bg-red-900/40 text-red-400">空闲</span>
-                    )}
+                    ) : null}
                   </div>
                   <div className="flex items-center gap-3 mt-1 text-xs text-slate-500">
                     {team ? (
@@ -126,11 +136,13 @@ export default function Coaches() {
                         <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: team.color }} />
                         {team.name}
                       </span>
+                    ) : state?.retired ? (
+                      <span>已退役</span>
                     ) : (
                       <span>待业中{state?.unemployedSince != null ? ` (自S${state.unemployedSince})` : ''}</span>
                     )}
-                    {career.length > 1 && (
-                      <span>执教 {career.length} 队</span>
+                    {clubsCoached > 1 && (
+                      <span>执教 {clubsCoached} 队</span>
                     )}
                     <span className="shrink-0 font-mono text-amber-300/80">
                       {derivePreferredFormation(base)}

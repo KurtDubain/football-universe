@@ -21,6 +21,8 @@ import { pickFocusMatches } from '../engine/season/match-importance';
 import { getFixtureStorylineLabel } from '../engine/season/storylines';
 import { detectPlayerHighlights } from '../engine/players/player-highlights';
 import { getTopScorerByTeamFromSegments } from '../engine/players/stats';
+import { getSeasonTopScorerRows } from '../engine/players/player-stat-selectors';
+import { leagueGoalsOf } from '../engine/players/player-stat-fields';
 import { buildTeamCoachMap, getTeamCoachId } from '../engine/coaches/coach-lookup';
 import {
   getTeamName,
@@ -1427,16 +1429,20 @@ function OverviewTab({ world }: { world: GameWorld }) {
     edition => edition.seasonNumber === world.seasonState.seasonNumber,
   );
 
-  // Top scorer
-  const topScorer = Object.values(world.playerStats).reduce<PlayerSeasonStats | null>(
-    (best, s) => (s.goals > (best?.goals ?? 0) ? s : best), null
-  );
+  // Top scorer — league goals, tier-weighted: the same ranking the season
+  // review, the season-end news and the season top-scorer list use, so
+  // "射手王" means one thing across the app. (It used to rank on raw
+  // all-competition goals, which disagreed with all three.)
+  const topScorerRow = getSeasonTopScorerRows(world, world.seasonState.seasonNumber, 1)[0];
   let topScorerText = '暂无';
-  if (topScorer && topScorer.goals > 0) {
-    // playerId is now a uuid; resolve through squads to get the shirt number.
-    const tsPlayer = world.squads[topScorer.teamId]?.find(p => p.uuid === topScorer.playerId);
-    const num = tsPlayer?.number ?? '';
-    topScorerText = `${getTeamName(topScorer.teamId, world.teamBases)} ${num}号 (${topScorer.goals}球)`;
+  if (topScorerRow) {
+    const topScorerGoals = leagueGoalsOf(topScorerRow);
+    if (topScorerGoals > 0) {
+      // playerId is now a uuid; resolve through squads to get the shirt number.
+      const tsPlayer = world.squads[topScorerRow.teamId]?.find(p => p.uuid === topScorerRow.playerId);
+      const num = tsPlayer?.number ?? '';
+      topScorerText = `${getTeamName(topScorerRow.teamId, world.teamBases)} ${num}号 (${topScorerGoals}球)`;
+    }
   }
 
   // Coach changes count

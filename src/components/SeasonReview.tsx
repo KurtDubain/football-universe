@@ -146,10 +146,14 @@ export default function SeasonReview({ world, seasonNumber }: Props) {
       sentences.push(`经过${champRec?.leaguePlayed ?? 30}轮激烈角逐，${champ}以${champRec?.leaguePoints}分的成绩加冕赛季王者。`);
     }
 
-    if (scorer && scorer.goals >= 15) {
-      sentences.push(`${scorerTeam}的${scorerLabel}以${scorer.goals}球的惊人数据独霸射手榜，成为万千球迷心中的英雄。`);
-    } else if (scorer && scorer.goals > 0) {
-      sentences.push(`射手榜上，${scorerTeam}${scorerLabel}以${scorer.goals}球领跑，书写了属于自己的赛季篇章。`);
+    // The card and the list above both rank on LEAGUE goals (tier-weighted), so
+    // the sentence has to quote the same number — quoting all-competition goals
+    // here made the page contradict itself whenever a player had cup goals.
+    const scorerGoals = scorer ? leagueGoalsOf(scorer) : 0;
+    if (scorer && scorerGoals >= 15) {
+      sentences.push(`${scorerTeam}的${scorerLabel}以${scorerGoals}球的惊人数据独霸射手榜，成为万千球迷心中的英雄。`);
+    } else if (scorer && scorerGoals > 0) {
+      sentences.push(`射手榜上，${scorerTeam}${scorerLabel}以${scorerGoals}球领跑，书写了属于自己的赛季篇章。`);
     }
 
     const championBuff = buffs.find(b => b.teamId === honor.league1Champion);

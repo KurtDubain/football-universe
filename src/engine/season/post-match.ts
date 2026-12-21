@@ -2,7 +2,7 @@ import { WindowType, SeasonState } from '../../types/season';
 import { TeamBase, TeamState } from '../../types/team';
 import { MatchResult } from '../../types/match';
 import { StandingEntry } from '../../types/league';
-import { CoachState, CareerEntry } from '../../types/coach';
+import { CoachBase, CoachState, CareerEntry } from '../../types/coach';
 import { SeededRNG } from '../match/rng';
 import { applyRestRecovery } from '../state-updater';
 import { updateCoachPressure } from '../coaches/coach-pressure';
@@ -24,6 +24,8 @@ export interface PostMatchResult {
   teamBases: Record<string, TeamBase>;
   coachStates: Record<string, CoachState>;
   coachCareers: Record<string, CareerEntry[]>;
+  /** Caretaker profiles minted this pass; the caller merges them into the world. */
+  newCoachBases: Record<string, CoachBase>;
   coachChanges: { teamId: string; oldCoachId: string; newCoachId: string; reason: string }[];
   activeEvents: SeasonEvent[];
   news: NewsItem[];
@@ -76,13 +78,19 @@ export function runPostMatchProcessing(
   seasonState: SeasonState,
 ): PostMatchResult {
   const news: NewsItem[] = [];
+  // Caretaker profiles minted during this pass. They do not exist on
+  // `world.coachBases` yet, so every lookup below goes through `baseOf` and the
+  // caller merges the result into the world.
+  const newCoachBases: Record<string, CoachBase> = {};
+  const baseOf = (coachId: string): CoachBase | undefined =>
+    newCoachBases[coachId] ?? world.coachBases[coachId];
 
   // ── Rest recovery for teams that did not play ────────────────
   for (const teamId of getAllTeamIds(teamStates)) {
     if (!teamsPlayed.has(teamId)) {
       // The coach's morale stat scales the drift back to equilibrium here too.
       const restingCoachId = getTeamCoachId(coachStates, teamId);
-      const restingMoraleBuff = restingCoachId ? world.coachBases[restingCoachId]?.moraleBuff ?? 0 : 0;
+      const restingMoraleBuff = restingCoachId ? baseOf(restingCoachId)?.moraleBuff ?? 0 : 0;
       teamStates[teamId] = applyRestRecovery(teamStates[teamId], restingMoraleBuff);
     }
   }
@@ -112,7 +120,7 @@ export function runPostMatchProcessing(
       2: league2Standings,
       3: league3Standings,
     });
-    const coachBase = world.coachBases[coachId];
+    const coachBase = baseOf(coachId);
 
     for (const teamResult of teamResults) {
       // Check for cup elimination
@@ -145,9 +153,9 @@ export function runPostMatchProcessing(
     if (shouldFire && fireResult) {
       // Process coach firing
       const allCoachData = Object.entries(coachStates).map(([id, cs]) => ({
-        base: world.coachBases[id],
+        base: baseOf(id),
         state: cs,
-      })).filter((c) => c.base != null);
+      })).filter((c): c is { base: CoachBase; state: CoachState } => c.base != null);
 
       const firingResult = processCoachFiring(
         teamId,
@@ -161,21 +169,17 @@ export function runPostMatchProcessing(
       // Update fired coach state
       coachStates[coachId] = { ...coachStates[coachId], ...firingResult.firedCoachUpdate };
 
-      // Update or create new coach state
-      if (coachStates[firingResult.newCoachId]) {
-        coachStates[firingResult.newCoachId] = {
-          ...coachStates[firingResult.newCoachId],
-          ...firingResult.newCoachUpdate,
-        };
-      } else {
-        // Caretaker coach
-        coachStates[firingResult.newCoachId] = {
-          id: firingResult.newCoachId,
-          currentTeamId: teamId,
-          isUnemployed: false,
-          unemployedSince: null,
-        };
+      // Update or create new coach state. A caretaker has no prior state, so it
+      // is built from the firing result — which already carries the contract
+      // end drawn above — plus its freshly minted placeholder profile.
+      if (firingResult.caretakerBase) {
+        newCoachBases[firingResult.newCoachId] = firingResult.caretakerBase;
       }
+      coachStates[firingResult.newCoachId] = {
+        ...(coachStates[firingResult.newCoachId] ?? {}),
+        ...firingResult.newCoachUpdate,
+        id: firingResult.newCoachId,
+      };
 
       // Reset pressure for the new coach. The coach assignment itself lives
       // on coachStates[newCoachId].currentTeamId — set above by the spread of
@@ -207,9 +211,10 @@ export function runPostMatchProcessing(
         reason: fireResult.fireReason ?? 'Pressure too high',
       });
 
-      const newCoach = world.coachBases[firingResult.newCoachId];
+      const newCoach = baseOf(firingResult.newCoachId);
       const newCoachName = newCoach?.name ?? firingResult.newCoachId;
-      const firedCoachName = world.coachBases[coachId]?.name ?? coachId;
+      const firedCoachName = baseOf(coachId)?.name ?? coachId;
+      const isCaretaker = Boolean(firingResult.caretakerBase);
 
       news.push({
         id: createNewsId(seasonNumber, windowIndex, `fire-${teamId}`),
@@ -239,9 +244,9 @@ export function runPostMatchProcessing(
           visualKind: 'rise',
         },
         title: `${teamBase.name} 聘用新帅 ${newCoachName}`,
-        description: newCoach
-          ? `${newCoachName} 正式执教 ${teamBase.name}，其 ${describeCoachIdentity(newCoach)} 理念将成为球队的新起点。`
-          : `${newCoachName} 将以临时主帅身份带领 ${teamBase.name}。`,
+        description: isCaretaker || !newCoach
+          ? `${newCoachName} 将以临时主帅身份带领 ${teamBase.name}。`
+          : `${newCoachName} 正式执教 ${teamBase.name}，其 ${describeCoachIdentity(newCoach)} 理念将成为球队的新起点。`,
       });
     }
   }
@@ -514,6 +519,7 @@ export function runPostMatchProcessing(
     teamBases: teamBasesUpdated,
     coachStates,
     coachCareers,
+    newCoachBases,
     coachChanges,
     activeEvents,
     news,

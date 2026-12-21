@@ -333,6 +333,7 @@ export function advanceContinentalCup(
       result: {
         home: result.homeGoals + (result.etHomeGoals ?? 0),
         away: result.awayGoals + (result.etAwayGoals ?? 0),
+        ...(result.extraTime ? { regHome: result.homeGoals, regAway: result.awayGoals } : {}),
         extraTime: result.extraTime || undefined,
         penalties: result.penalties || undefined,
         penHome: result.penaltyHome,

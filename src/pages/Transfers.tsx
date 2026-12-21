@@ -8,6 +8,8 @@ import { PageHeader, PageShell, Panel, SectionHeader, SegmentedControl, StatusBa
 import TransferTeamLink from '../components/TransferTeamLink';
 import { useUiSessionState } from '../app/ui-session-state';
 import WorldProgressEmptyState from '../components/WorldProgressEmptyState';
+import InfoHint from '../components/InfoHint';
+import { TRANSFER_HISTORY_SEASONS } from '../engine/season/storage-limits';
 
 const posLabel: Record<string, string> = { GK: '门将', DF: '后卫', MF: '中场', FW: '前锋' };
 
@@ -111,7 +113,14 @@ export default function Transfers() {
     <PageShell width="standard" className="tabular-nums">
       <PageHeader
         title="转会窗口"
-        meta={<StatusBadge>{transferData.total} 笔</StatusBadge>}
+        meta={(
+          <span className="inline-flex items-center gap-1.5">
+            <StatusBadge>{transferData.total} 笔</StatusBadge>
+            <InfoHint label="转会记录的数据说明">
+              转会记录只保留最近 {TRANSFER_HISTORY_SEASONS} 季，更早的转会已随存档裁剪，无法还原。
+            </InfoHint>
+          </span>
+        )}
       />
 
       {/* Filter */}

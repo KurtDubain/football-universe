@@ -55,10 +55,15 @@ export const unemployedCoachIds: string[] = [
 
 /**
  * Create initial coach states from the default data.
+ *
+ * `startSeason` is the season the world opens on (1 for a fresh game). Employed
+ * coaches get a contract end so the season-end expiry pass can actually reach
+ * them — see the comment on `contractEnd` below.
  */
 export function createInitialCoachStates(
   coaches: CoachBase[],
   assignments: Record<string, string>,
+  startSeason = 1,
 ): Record<string, CoachState> {
   const coachToTeam: Record<string, string> = {};
   for (const [teamId, coachId] of Object.entries(assignments)) {
@@ -66,14 +71,20 @@ export function createInitialCoachStates(
   }
 
   const states: Record<string, CoachState> = {};
-  for (const coach of coaches) {
+  coaches.forEach((coach, index) => {
     const teamId = coachToTeam[coach.id] ?? null;
     states[coach.id] = {
       id: coach.id,
       currentTeamId: teamId,
       isUnemployed: teamId === null,
       unemployedSince: teamId === null ? 0 : null,
+      // Seeded coaches used to ship with no contract end, so the season-end
+      // expiry pass skipped them for good: they could only ever leave by being
+      // fired or retiring, never by a contract running out or being renewed.
+      // Give them the same 2-4 season tenure a normal hire gets, staggered by
+      // roster position so a whole league does not expire in the same window.
+      ...(teamId === null ? {} : { contractEnd: startSeason + 1 + (index % 3) }),
     };
-  }
+  });
   return states;
 }

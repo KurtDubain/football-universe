@@ -41,7 +41,21 @@ export const PRODUCTION_PERFORMANCE_BUDGETS = {
     // unchanged. Running the backfill after hydration instead would show one
     // frame of un-repaired tenures and honour records on every load, which is
     // a worse trade than 544 bytes.
-    bytes: 517_000,
+    //
+    // 517,000 → 517,500 raw for v4.95.0, gzip cap unchanged. The data-closure
+    // round adds the caretaker neutral profile (src/engine/coaches/
+    // coach-hiring.ts) and registers it on the manual firing path in
+    // game-store, which is an initial dependency — a profile the store needs
+    // synchronously has no lazy boundary to sit behind. The legacy contract
+    // backfill was moved out to src/engine/coaches/coach-contract-backfill.ts
+    // precisely to keep it out of this graph, since only the lazy season-end
+    // pass calls it; that took 266 bytes back. Measured on the personal build
+    // against the v4.94.0 baseline: coach-hiring 30,301 → 30,569 bytes, initial
+    // JS 516,957 → 517,375 raw (the old cap had 43 bytes left) and entry JS
+    // unchanged at 194,319 raw. The gzip readings move by a byte or two with the
+    // embedded commit id (initial 175,399 → ~175,600, entry ~61.3 KB), so the
+    // gzip cap still clears by roughly 400 bytes.
+    bytes: 517_500,
     gzipBytes: 176_000,
   },
   css: {
@@ -148,6 +162,16 @@ export const PRODUCTION_PERFORMANCE_BUDGETS = {
     // 2,126,571 against the 2,150,000 cap, CSS 203,973 against 204,000 and
     // initial JS 513,990 / 174,260 gzipped against 515,000 / 176,000, so only
     // the entry count moved.
+    //
+    // 96 stays 96 for v4.95.0, but the set moved twice in opposite directions.
+    // The trimming hints took InfoHint from one importer chunk (PlayerDetail)
+    // to four (Compare, History and Transfers added), so rolldown split it out
+    // of the chunk it used to share with club-honors — one entry gained.
+    // club-honors-*.js is then excluded in pwa-precache-policy, because its
+    // only importers are PlayerDetail and TeamDetail and both of those route
+    // chunks are already deferred, so a precached copy cannot be used before
+    // one of them has been fetched over the network — one entry back. Measured
+    // precache bytes are 2,130,016 against the 2,150,000 cap.
     entries: 96,
     bytes: 2_150_000,
   },

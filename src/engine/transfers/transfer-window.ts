@@ -815,7 +815,34 @@ export function processTransferWindow(
           : `${cand.sortKey | 0}${cand.position === 'FW' ? '球' : cand.position === 'MF' ? '贡献' : '场'}身价飙升`,
     }));
 
-    freeAgentPool.push({ player: applied.displacedPlayer, releasedFromTeamId: buyerId });
+    freeAgentPool.push({
+      player: {
+        ...applied.displacedPlayer,
+        // Stamp the market sentinel on the player itself, not just on the
+        // in-flight wrapper: Step 3 rebuilds the persistent pool from the
+        // player objects alone, so a wrapper-only value left pooled players
+        // pointing at the club that displaced them (and sent their signing
+        // fee to nobody).
+        teamId: FREE_MARKET_TEAM_ID,
+        releasedFromTeamId: buyerId,
+      },
+      releasedFromTeamId: buyerId,
+    });
+    // The displaced player leaves without a record here, so their latest
+    // transfer still pointed at the club they were squeezed out of and nothing
+    // in the history explained why they were on the market. The interactive
+    // window already files this leg; the automatic one now does too.
+    transfers.push(createTransferRecord({
+      season: seasonNumber,
+      windowIndex,
+      player: applied.displacedPlayer,
+      fromTeamId: buyerId,
+      fromTeamName: toTeam?.name ?? buyerId,
+      toTeamId: FREE_MARKET_TEAM_ID,
+      toTeamName: FREE_MARKET_DISPLAY_NAME,
+      type: 'free',
+      reason: '新援到队后调整阵容，自由身离队',
+    }));
     sellersNeedReplacement.add(cand.teamId);
     sellerPoachCount[cand.teamId] = (sellerPoachCount[cand.teamId] ?? 0) + 1;
     buyerPoachCount[buyerId] = (buyerPoachCount[buyerId] ?? 0) + 1;
@@ -850,10 +877,12 @@ export function processTransferWindow(
     // field — otherwise every signing fee would be booked to the market and
     // drain out of the universe. Saves written before that fix carry no such
     // field and still hold the old club on `teamId`, which is the value we
-    // want in that case.
+    // want in that case. Both are normalised onto the player object here so
+    // the persistent pool Step 3 rebuilds keeps them.
+    const releasedFrom = carryOver.releasedFromTeamId ?? carryOver.teamId;
     freeAgentPool.push({
-      player: carryOver,
-      releasedFromTeamId: carryOver.releasedFromTeamId ?? carryOver.teamId,
+      player: { ...carryOver, teamId: FREE_MARKET_TEAM_ID, releasedFromTeamId: releasedFrom },
+      releasedFromTeamId: releasedFrom,
     });
   }
 

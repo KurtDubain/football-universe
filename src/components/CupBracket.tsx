@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'r
 import { isDerby, getDerbyName } from '../config/derbies';
 import type { CupFixture, CupRound } from '../types/cup';
 import type { TeamBase, TeamState } from '../types/team';
-import { getTeamName, getTeamShortName, getTierColor, getTierLabel } from '../utils/format';
+import { getTeamName, getTeamShortName, getTierColor, getTierLabel, formatRegulatedScoreline } from '../utils/format';
 import { Icon } from './Icon';
 import TeamBadge from './TeamBadge';
 import { useScrollEdges } from './use-scroll-edges';
@@ -353,6 +353,20 @@ function BracketConnectors({ rounds, championId, width, height, tieCenter }: {
   );
 }
 
+/** Cup fixtures keep full-time totals; every bracket surface prints the 90-minute score. */
+function fixtureScoreline(result: NonNullable<CupFixture['result']>) {
+  return formatRegulatedScoreline({
+    homeGoals: result.home,
+    awayGoals: result.away,
+    regHomeGoals: result.regHome,
+    regAwayGoals: result.regAway,
+    extraTime: result.extraTime,
+    penalties: result.penalties,
+    penaltyHome: result.penHome,
+    penaltyAway: result.penAway,
+  }, '-');
+}
+
 /**
  * Marks which leg a team hosted. Derived from the leg fixtures themselves so
  * the marker can never drift from the pairing the engine actually built.
@@ -382,24 +396,29 @@ function ClassicTie({ tie, round, tb, active, onClick, style }: {
 }) {
   const hasResult = tie.agg1 !== undefined && tie.agg2 !== undefined;
   const status = getTieStatus(tie, round);
+  const special = status.includes('加时') || status.includes('点球');
   const team1 = tb[tie.team1Id];
   const team2 = tb[tie.team2Id];
   const derbyName = team1 && team2 && isDerby(tie.team1Id, tie.team2Id, tb)
     ? getDerbyName(tie.team1Id, tie.team2Id, tb)
     : null;
   const accessibleName = `${round.label}，${team1?.name ?? '待定'} 对 ${team2?.name ?? '待定'}，${status}`;
+  // Single-match ties print the 90-minute score; a two-legged card keeps the
+  // aggregate, which is a genuine sum and therefore stays on full-time totals.
+  const rowScore1 = round.twoLegged ? tie.agg1 : tie.regAgg1;
+  const rowScore2 = round.twoLegged ? tie.agg2 : tie.regAgg2;
   const teamRows = (
     <>
       <BracketTeamRow
         teamId={tie.team1Id}
-        score={tie.agg1}
+        score={rowScore1}
         winnerId={tie.winnerId}
         tb={tb}
         venueTag={round.twoLegged ? venueTagFor(tie, tie.team1Id) : undefined}
       />
       <BracketTeamRow
         teamId={tie.team2Id}
-        score={tie.agg2}
+        score={rowScore2}
         winnerId={tie.winnerId}
         tb={tb}
         venueTag={round.twoLegged ? venueTagFor(tie, tie.team2Id) : undefined}
@@ -444,8 +463,12 @@ function ClassicTie({ tie, round, tb, active, onClick, style }: {
       onClick={() => clickTarget && onClick(clickTarget, {})}
     >
       {teamRows}
-      <div className="cup-bracket-tie-meta" data-special={status.startsWith('点球') || status === '加时'}>
-        {derbyName ? <span className="truncate text-orange-300">{derbyName}</span> : <span>{status}</span>}
+      <div className="cup-bracket-tie-meta" data-special={special}>
+        {derbyName && <span className="truncate text-orange-300">{derbyName}</span>}
+        {/* A derby name used to take the whole status row, which hid the extra-time
+            and shootout annotation exactly on the ties whose row score is now the
+            90-minute one. Keep the derby label and print the annotation beside it. */}
+        {(!derbyName || special) && <span className="shrink-0">{derbyName ? `· ${status}` : status}</span>}
       </div>
     </button>
   );
@@ -527,13 +550,20 @@ function TieLegButton({ fixture, leg, label, round, tb, compact, onClick }: {
   const home = fixture.homeTeamId ? getTeamShortName(fixture.homeTeamId, tb) : '待定';
   const away = fixture.awayTeamId ? getTeamShortName(fixture.awayTeamId, tb) : '待定';
   const result = fixture.result;
+  const line = result ? fixtureScoreline(result) : null;
   // Both names are printed in this leg's own home-away order, so the reader
   // never has to infer the venue from the card's row order.
-  const scoreText = result
-    ? `${home} ${result.home}-${result.away} ${away}`
+  const scoreText = line
+    ? `${home} ${line.score} ${away}`
     : `${home} vs ${away} 待赛`;
   const penaltyText = result?.penalties
     ? `点球(${label}后) ${home} ${result.penHome ?? 0}-${result.penAway ?? 0} ${away}`
+    : null;
+  // Legacy saves only kept the full-time total, so they cannot be split.
+  const extraTimeText = result?.extraTime
+    ? (result.regHome !== undefined && result.regAway !== undefined
+        ? `加时 ${result.home - result.regHome}-${result.away - result.regAway}`
+        : '含加时')
     : null;
 
   return (
@@ -542,16 +572,16 @@ function TieLegButton({ fixture, leg, label, round, tb, compact, onClick }: {
       data-testid={`cup-tie-leg-${leg}`}
       data-leg={leg}
       className={`flex w-full min-w-0 flex-wrap items-baseline gap-x-1 rounded px-1 text-left leading-tight text-slate-300 transition-colors hover:bg-slate-600/30 ${size} ${compact ? 'py-0.5' : 'py-1.5'}`}
-      aria-label={`${round.label}${label}：${home} 对 ${away}${result ? `，${result.home}比${result.away}` : '，待赛'}`}
+      aria-label={`${round.label}${label}：${home} 对 ${away}${line ? `，${line.score.replace('-', '比')}` : '，待赛'}`}
       onClick={() => onClick(fixture, { leg })}
     >
       <span className="shrink-0 font-semibold text-slate-400">{label}</span>
       <span data-testid={`cup-tie-leg-${leg}-score`} className="min-w-0 font-medium text-slate-200">
         {scoreText}
       </span>
-      {result?.extraTime && (
+      {extraTimeText && (
         <span data-testid={`cup-tie-leg-${leg}-extra-time`} className="shrink-0 font-medium text-amber-400">
-          含加时
+          {extraTimeText}
         </span>
       )}
       {penaltyText && (
@@ -608,8 +638,9 @@ function getTieStatus(tie: MergedTie, round: MergedRound): string {
   if (round.synthetic || !tie.leg1) return '等待晋级球队';
   const decisiveResult = tie.leg2?.result ?? tie.leg1.result;
   if (!decisiveResult) return round.twoLegged && tie.leg1.result ? '次回合待赛' : '待赛';
-  if (decisiveResult.penalties) return `点球 ${decisiveResult.penHome}-${decisiveResult.penAway}`;
-  if (decisiveResult.extraTime) return '加时';
+  if (decisiveResult.penalties || decisiveResult.extraTime) {
+    return fixtureScoreline(decisiveResult).detail;
+  }
   if (round.twoLegged) return tie.leg2?.result ? '总比分' : '次回合待赛';
   return '已结束';
 }
@@ -698,11 +729,15 @@ function ListTieCell({ tie, round, tb, ts, onClick }: {
   const winner2 = tie.winnerId === tie.team2Id;
   const hasResult = tie.agg1 !== undefined;
   const derbyName = isDerby(tie.team1Id, tie.team2Id, tb) ? getDerbyName(tie.team1Id, tie.team2Id, tb) : null;
+  // Single-match ties print the 90-minute score; a two-legged cell keeps the
+  // aggregate, which is a genuine sum and therefore stays on full-time totals.
+  const rowScore1 = round.twoLegged ? tie.agg1 : tie.regAgg1;
+  const rowScore2 = round.twoLegged ? tie.agg2 : tie.regAgg2;
   const teamRows = (
     <>
       <ListTeamRow
         teamId={tie.team1Id}
-        score={tie.agg1}
+        score={rowScore1}
         winner={winner1}
         team={team1}
         tb={tb}
@@ -712,7 +747,7 @@ function ListTieCell({ tie, round, tb, ts, onClick }: {
       <div className="border-t border-slate-700/60" />
       <ListTeamRow
         teamId={tie.team2Id}
-        score={tie.agg2}
+        score={rowScore2}
         winner={winner2}
         team={team2}
         tb={tb}
@@ -754,7 +789,7 @@ function ListTieCell({ tie, round, tb, ts, onClick }: {
       {teamRows}
       {tie.leg1?.result && (tie.leg1.result.penalties || tie.leg1.result.extraTime) && (
         <div className="pb-1 text-center text-[11px] text-amber-400">
-          {tie.leg1.result.penalties ? `点球 ${tie.leg1.result.penHome}-${tie.leg1.result.penAway}` : '加时'}
+          {fixtureScoreline(tie.leg1.result).detail}
         </div>
       )}
       {!hasResult && <span className="sr-only">待赛</span>}

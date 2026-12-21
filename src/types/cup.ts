@@ -10,7 +10,17 @@ export interface CupFixture {
   isNeutralVenue?: boolean;
   /** World Cup host identity; applies a separate tournament boost to this team only. */
   tournamentHostTeamId?: string;
-  result?: { home: number; away: number; extraTime?: boolean; penalties?: boolean; penHome?: number; penAway?: number };
+  /**
+   * `home` / `away` are the full-time totals, extra time included, because the
+   * aggregate and the advancing side are decided on them. `regHome` / `regAway`
+   * keep the 90-minute score so every surface can print the same scoreline the
+   * calendar shows; saves written before this field fall back to the totals.
+   */
+  result?: {
+    home: number; away: number;
+    regHome?: number; regAway?: number;
+    extraTime?: boolean; penalties?: boolean; penHome?: number; penAway?: number;
+  };
   winnerId?: string;
 }
 

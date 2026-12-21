@@ -29,6 +29,13 @@ export interface MergedTie {
   winnerId?: string;
   agg1?: number;
   agg2?: number;
+  /**
+   * 90-minute score for single-match ties, so the bracket card prints the same
+   * headline the calendar does. Two-legged ties keep showing `agg`, which is a
+   * genuine aggregate and therefore stays on full-time totals.
+   */
+  regAgg1?: number;
+  regAgg2?: number;
   awayGoals1?: number;
   awayGoals2?: number;
 }
@@ -134,6 +141,8 @@ export function buildMergedRounds(rounds: CupRound[]): MergedRound[] {
         winnerId: fixture.winnerId,
         agg1: fixture.result?.home,
         agg2: fixture.result?.away,
+        regAgg1: fixture.result?.regHome ?? fixture.result?.home,
+        regAgg2: fixture.result?.regAway ?? fixture.result?.away,
       })),
     });
   }

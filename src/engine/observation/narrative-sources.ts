@@ -1,5 +1,5 @@
 import type { StandingEntry } from '../../types/league';
-import { archivedStoryConclusion } from '../../utils/format';
+import { archivedStoryConclusion, formatScoreline } from '../../utils/format';
 import { buildSeasonEditorial } from './season-editorial';
 import type { MatchFixture, MatchResult } from '../../types/match';
 import type { CalendarWindow } from '../../types/season';
@@ -791,11 +791,9 @@ export function buildMatchdayNarrativeDigest(options: MatchdayNarrativeOptions):
 }
 
 function scoreLabel(result: MatchResult): string {
-  const home = result.homeGoals + (result.etHomeGoals ?? 0);
-  const away = result.awayGoals + (result.etAwayGoals ?? 0);
-  return result.penalties
-    ? `${home}:${away}，点球${result.penaltyHome ?? 0}:${result.penaltyAway ?? 0}`
-    : `${home}:${away}`;
+  // 与赛历、详情弹窗同一个口径：常规时间比分是标题，加时与点球只作标注。
+  const { score, detail } = formatScoreline(result);
+  return detail ? `${score}（${detail}）` : score;
 }
 
 function standingPosition(world: GameWorld, teamId: string): { rank: number; row: StandingEntry } | null {

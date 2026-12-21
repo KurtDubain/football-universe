@@ -333,8 +333,15 @@ export interface MatchHistoryEntry {
   season: number;
   homeId: string;
   awayId: string;
+  /** Full-time total, extra time included — what decides the tie. */
   homeGoals: number;
   awayGoals: number;
+  /**
+   * 90-minute score, kept so archived rows print the same scoreline the live
+   * calendar does. Saves written before this field fall back to the totals.
+   */
+  regHomeGoals?: number;
+  regAwayGoals?: number;
   comp: string;
   et?: boolean;
   pen?: string;
@@ -966,6 +973,7 @@ export function initializeNewSeason(world: GameWorld): GameWorld {
           awayId: r.awayTeamId,
           homeGoals: r.homeGoals + (r.etHomeGoals ?? 0),
           awayGoals: r.awayGoals + (r.etAwayGoals ?? 0),
+          ...(r.extraTime ? { regHomeGoals: r.homeGoals, regAwayGoals: r.awayGoals } : {}),
           comp: r.competitionName,
           et: r.extraTime || undefined,
           pen: r.penalties ? `${r.penaltyHome}-${r.penaltyAway}` : undefined,
@@ -1373,6 +1381,9 @@ export function executeCurrentWindow(world: GameWorld, options?: { favoriteTeamI
     continentalCups: windowResult.continentalCups ?? world.continentalCups,
     coachStates: postMatch.coachStates,
     coachCareers: postMatch.coachCareers,
+    coachBases: Object.keys(postMatch.newCoachBases).length > 0
+      ? { ...world.coachBases, ...postMatch.newCoachBases }
+      : world.coachBases,
     coachChangesThisSeason: postMatch.coachChanges,
     squads: updatedSquads,
     playerStats: updatedPlayerStats,

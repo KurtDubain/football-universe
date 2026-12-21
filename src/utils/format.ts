@@ -120,24 +120,70 @@ export interface ScorelineDisplay {
  * another, so the 90-minute score stays the headline and extra time / shootouts
  * are annotated separately — the same split MatchDetailModal already shows.
  */
-export function formatScoreline(result: ScorelineSource): ScorelineDisplay {
-  const score = `${result.homeGoals}:${result.awayGoals}`;
+export function formatScoreline(result: ScorelineSource, separator = ':'): ScorelineDisplay {
+  const score = `${result.homeGoals}${separator}${result.awayGoals}`;
   const wentToExtraTime = result.extraTime === true || result.et === true;
   const hasEtGoals = result.etHomeGoals !== undefined || result.etAwayGoals !== undefined;
   const shootout = result.penalties && result.penaltyHome !== undefined && result.penaltyAway !== undefined
-    ? `${result.penaltyHome}:${result.penaltyAway}`
+    ? `${result.penaltyHome}${separator}${result.penaltyAway}`
     : result.pen
-      ? result.pen.replace('-', ':')
+      ? result.pen.replace('-', separator)
       : null;
 
   const parts: string[] = [];
   if (hasEtGoals) {
-    parts.push(`加时 ${result.etHomeGoals ?? 0}:${result.etAwayGoals ?? 0}`);
+    parts.push(`加时 ${result.etHomeGoals ?? 0}${separator}${result.etAwayGoals ?? 0}`);
   } else if (wentToExtraTime) {
     parts.push('加时');
   }
   if (shootout) parts.push(`点球 ${shootout}`);
   return { score, detail: parts.join(' · ') };
+}
+
+/**
+ * Cup brackets and archived matches only keep the full-time total, because the
+ * aggregate and the advancing side are decided on it. This restores the
+ * 90-minute score as the headline and moves the extra-time goals into the
+ * annotation, so one match reads the same on every page.
+ */
+export interface RegulatedScorelineSource {
+  /** Full-time total, extra time included. */
+  homeGoals: number;
+  awayGoals: number;
+  /** 90-minute score; absent on saves written before it was recorded. */
+  regHomeGoals?: number;
+  regAwayGoals?: number;
+  extraTime?: boolean;
+  et?: boolean;
+  penalties?: boolean;
+  penaltyHome?: number;
+  penaltyAway?: number;
+  pen?: string;
+}
+
+export function formatRegulatedScoreline(
+  source: RegulatedScorelineSource,
+  separator = ':',
+): ScorelineDisplay {
+  const hasRegulation = source.regHomeGoals !== undefined && source.regAwayGoals !== undefined;
+  const wentToExtraTime = source.extraTime === true || source.et === true;
+  const regHome = source.regHomeGoals ?? source.homeGoals;
+  const regAway = source.regAwayGoals ?? source.awayGoals;
+  return formatScoreline({
+    homeGoals: regHome,
+    awayGoals: regAway,
+    // Only a tie that actually reached extra time carries an extra-time score;
+    // otherwise a regulation-only row would be annotated `加时 0:0`.
+    ...(hasRegulation && wentToExtraTime
+      ? { etHomeGoals: source.homeGoals - regHome, etAwayGoals: source.awayGoals - regAway }
+      : {}),
+    extraTime: source.extraTime,
+    et: source.et,
+    penalties: source.penalties,
+    penaltyHome: source.penaltyHome,
+    penaltyAway: source.penaltyAway,
+    pen: source.pen,
+  }, separator);
 }
 
 export function formatForm(form: ('W' | 'D' | 'L')[]): { label: string; color: string }[] {

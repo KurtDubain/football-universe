@@ -17,7 +17,7 @@ export function hireNewCoach(
   availableCoaches: { base: CoachBase; state: CoachState }[],
   seasonNumber: number,
   rng: SeededRNG,
-): { coachId: string; careerEntry: CareerEntry } {
+): { coachId: string; careerEntry: CareerEntry; caretakerBase?: CoachBase } {
   // Available = unemployed AND not retired. Retired coaches stay in
   // `coachStates` for historical-ref resolution but must never be re-hired.
   const unemployed = availableCoaches.filter((c) => c.state.isUnemployed && c.state.retired !== true);
@@ -27,6 +27,7 @@ export function hireNewCoach(
     const caretakerId = `caretaker_${team.id}_s${seasonNumber}`;
     return {
       coachId: caretakerId,
+      caretakerBase: createCaretakerBase(caretakerId, team),
       careerEntry: {
         teamId: team.id,
         teamName: team.name,
@@ -71,6 +72,33 @@ export function hireNewCoach(
 }
 
 /**
+ * Neutral placeholder profile for a caretaker appointment.
+ *
+ * The caretaker path used to mint a coach id with no `CoachBase` behind it, so
+ * that coach was invisible in the coach centre, nameless on the team page and
+ * absent from every pool that filters on `base != null`. Deterministic on
+ * purpose — no draws — and every buff is 0 with a balanced style, which is what
+ * a missing base already meant to the match model.
+ */
+export function createCaretakerBase(caretakerId: string, team: TeamBase): CoachBase {
+  return {
+    id: caretakerId,
+    name: `${team.name}代理主帅`,
+    rating: 50,
+    style: 'balanced',
+    attackBuff: 0,
+    defenseBuff: 0,
+    moraleBuff: 0,
+    leagueBuff: 0,
+    cupBuff: 0,
+    pressureResistance: 50,
+    riskBias: 0,
+    stabilityBuff: 0,
+    age: 45,
+  };
+}
+
+/**
  * Process a coach firing: update old coach state, find new coach.
  */
 export function processCoachFiring(
@@ -86,13 +114,14 @@ export function processCoachFiring(
   newCoachUpdate: Partial<CoachState>;
   newCareerEntry: CareerEntry;
   firedCareerUpdate: { toSeason: number; fired: boolean };
+  caretakerBase?: CoachBase;
 } {
   // Exclude the fired coach from available pool
   const availableCoaches = allCoaches.filter(
     (c) => c.base.id !== firedCoachId,
   );
 
-  const { coachId: newCoachId, careerEntry: newCareerEntry } = hireNewCoach(
+  const { coachId: newCoachId, careerEntry: newCareerEntry, caretakerBase } = hireNewCoach(
     team,
     availableCoaches,
     seasonNumber,
@@ -113,6 +142,7 @@ export function processCoachFiring(
       contractEnd: seasonNumber + rng.nextInt(2, 4),
     },
     newCareerEntry,
+    caretakerBase,
     firedCareerUpdate: {
       toSeason: seasonNumber,
       fired: true,

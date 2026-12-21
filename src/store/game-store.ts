@@ -803,6 +803,11 @@ export const useGameStore = create<GameStore>()(
         } else {
           coachStates[result.newCoachId] = { id: result.newCoachId, currentTeamId: teamId, isUnemployed: false, unemployedSince: null };
         }
+        // An empty pool hands the club a caretaker; without a base that coach
+        // stays nameless on the team page and absent from the coach centre.
+        const coachBases = result.caretakerBase
+          ? { ...world.coachBases, [result.newCoachId]: result.caretakerBase }
+          : world.coachBases;
 
         // teamStates only carries pressure now — the coach assignment lives on
         // coachStates[result.newCoachId].currentTeamId (set above).
@@ -823,14 +828,14 @@ export const useGameStore = create<GameStore>()(
         const sn = world.seasonState.seasonNumber;
         const wi = world.seasonState.currentWindowIndex;
         const firedName = world.coachBases[coachId]?.name ?? coachId;
-        const newName = world.coachBases[result.newCoachId]?.name ?? result.newCoachId;
+        const newName = coachBases[result.newCoachId]?.name ?? result.newCoachId;
         const news: NewsItem[] = [
           { id: `manual-fire-${teamId}-S${sn}`, seasonNumber: sn, windowIndex: wi, type: 'coach_fired', title: `${firedName} 被管理层解雇 — ${teamBase.name}`, description: `${teamBase.name}管理层决定解雇${firedName}。` },
           { id: `manual-hire-${teamId}-S${sn}`, seasonNumber: sn, windowIndex: wi, type: 'coach_hired', title: `${teamBase.name} 聘用新帅 ${newName}`, description: `${newName} 正式执教 ${teamBase.name}。` },
         ];
         const coachChanges = [...world.coachChangesThisSeason, { teamId, oldCoachId: coachId, newCoachId: result.newCoachId, reason: '管理层决定' }];
 
-        set({ world: { ...world, teamStates, coachStates, coachCareers, coachChangesThisSeason: coachChanges, newsLog: [...world.newsLog, ...news], rngState: rng.getState() } });
+        set({ world: { ...world, teamStates, coachStates, coachBases, coachCareers, coachChangesThisSeason: coachChanges, newsLog: [...world.newsLog, ...news], rngState: rng.getState() } });
       },
 
       setObservationJudgment: (fixtureId, kind, selection) => {

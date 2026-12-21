@@ -5,6 +5,8 @@ import {
   formatChineseList,
   archivedStoryConclusion,
   formatLeagueTransition,
+  formatRegulatedScoreline,
+  formatScoreline,
   getLeagueName,
   getSeasonWindowDisplay,
   getStandingPositionLabel,
@@ -83,5 +85,40 @@ describe('league level presentation', () => {
     expect([1, 2, 3].map(getLeagueName)).toEqual(['顶级联赛', '甲级联赛', '乙级联赛']);
     expect(formatLeagueTransition(2, 1)).toBe('甲级→顶级');
     expect(formatLeagueTransition(3, 2)).toBe('乙级→甲级');
+  });
+});
+
+describe('scoreline presentation', () => {
+  it('keeps the 90-minute score as the headline and annotates extra time and shootouts', () => {
+    expect(formatScoreline({ homeGoals: 1, awayGoals: 1, extraTime: true, etHomeGoals: 1, etAwayGoals: 0 }))
+      .toEqual({ score: '1:1', detail: '加时 1:0' });
+    expect(formatScoreline({
+      homeGoals: 0, awayGoals: 0, extraTime: true, etHomeGoals: 0, etAwayGoals: 0,
+      penalties: true, penaltyHome: 4, penaltyAway: 3,
+    })).toEqual({ score: '0:0', detail: '加时 0:0 · 点球 4:3' });
+    expect(formatScoreline({ homeGoals: 2, awayGoals: 0 })).toEqual({ score: '2:0', detail: '' });
+  });
+
+  it('splits a full-time total back into regulation and extra time', () => {
+    expect(formatRegulatedScoreline({
+      homeGoals: 2, awayGoals: 1, regHomeGoals: 1, regAwayGoals: 1, extraTime: true,
+    })).toEqual({ score: '1:1', detail: '加时 1:0' });
+
+    expect(formatRegulatedScoreline({
+      homeGoals: 1, awayGoals: 1, regHomeGoals: 0, regAwayGoals: 0, et: true, pen: '4-3',
+    })).toEqual({ score: '0:0', detail: '加时 1:1 · 点球 4:3' });
+  });
+
+  it('falls back to the stored total when a save predates the regulation score', () => {
+    expect(formatRegulatedScoreline({ homeGoals: 2, awayGoals: 1, et: true }))
+      .toEqual({ score: '2:1', detail: '加时' });
+    expect(formatRegulatedScoreline({ homeGoals: 2, awayGoals: 1, regHomeGoals: 2, regAwayGoals: 1 }))
+      .toEqual({ score: '2:1', detail: '' });
+  });
+
+  it('honours a custom separator for the bracket', () => {
+    expect(formatRegulatedScoreline({
+      homeGoals: 2, awayGoals: 1, regHomeGoals: 1, regAwayGoals: 1, extraTime: true,
+    }, '-')).toEqual({ score: '1-1', detail: '加时 1-0' });
   });
 });

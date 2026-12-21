@@ -363,34 +363,41 @@ export function handleRelegationPlayoff(
 
   // Apply playoff outcomes
   const finalProRel = applyPlayoffResults(proRelResult, sim.results);
+  const directPromoted = new Set(proRelResult.promoted.map((p) => p.teamId));
+  const directRelegated = new Set(proRelResult.relegated.map((r) => r.teamId));
 
-  // Apply league level changes to team states
+  // League-level changes are deliberately NOT written here. Until the season is
+  // settled, `teamStates[*].leagueLevel` has to keep describing the league each
+  // team actually played — the standings, the honour pass, coach renewal and
+  // every page still read this season. `handleSeasonEnd` applies the same
+  // movement (direct + playoff, recomputed from the standings and this
+  // window's results) as the first step of the settlement.
   for (const p of finalProRel.promoted) {
-    sim.teamStates[p.teamId] = {
-      ...sim.teamStates[p.teamId],
-      leagueLevel: p.to as 1 | 2 | 3,
-    };
+    const name = world.teamBases[p.teamId].name;
+    const direct = directPromoted.has(p.teamId);
     news.push({
       id: createNewsId(seasonNumber, windowIndex, `promo-${p.teamId}`),
       seasonNumber,
       windowIndex,
       type: 'promotion',
-      title: `${world.teamBases[p.teamId].name} 附加赛升级成功!`,
-      description: `${world.teamBases[p.teamId].name} 在升降级附加赛中获胜，从${getLeagueName(p.from)}升入${getLeagueName(p.to)}。`,
+      title: direct ? `${name} 直接升级!` : `${name} 附加赛升级成功!`,
+      description: direct
+        ? `${name} 凭联赛排名直接升入${getLeagueName(p.to)}。`
+        : `${name} 在升降级附加赛中获胜，从${getLeagueName(p.from)}升入${getLeagueName(p.to)}。`,
     });
   }
   for (const r of finalProRel.relegated) {
-    sim.teamStates[r.teamId] = {
-      ...sim.teamStates[r.teamId],
-      leagueLevel: r.to as 1 | 2 | 3,
-    };
+    const name = world.teamBases[r.teamId].name;
+    const direct = directRelegated.has(r.teamId);
     news.push({
       id: createNewsId(seasonNumber, windowIndex, `releg-${r.teamId}`),
       seasonNumber,
       windowIndex,
       type: 'relegation',
-      title: `${world.teamBases[r.teamId].name} 附加赛降级`,
-      description: `${world.teamBases[r.teamId].name} 在升降级附加赛中失利，从${getLeagueName(r.from)}降入${getLeagueName(r.to)}。`,
+      title: direct ? `${name} 直接降级` : `${name} 附加赛降级`,
+      description: direct
+        ? `${name} 凭联赛排名降入${getLeagueName(r.to)}。`
+        : `${name} 在升降级附加赛中失利，从${getLeagueName(r.from)}降入${getLeagueName(r.to)}。`,
     });
   }
 

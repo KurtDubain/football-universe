@@ -1,9 +1,11 @@
 import { useMemo } from 'react';
 import { useGameStore } from '../store/game-store';
 import { useUiSessionState } from '../app/ui-session-state';
-import { getTeamName, getTeamShortName, getCoachName, formatForm, formatScoreline } from '../utils/format';
+import { getTeamName, getTeamShortName, getCoachName, formatForm, formatRegulatedScoreline, type RegulatedScorelineSource } from '../utils/format';
 import { getTeamCoachId } from '../engine/coaches/coach-lookup';
 import TeamBadge from '../components/TeamBadge';
+import InfoHint from '../components/InfoHint';
+import { MATCH_HISTORY_SEASONS, TEAM_SEASON_RECORDS_PER_TEAM } from '../engine/season/storage-limits';
 import type { GameWorld } from '../engine/season/season-manager';
 import type { TeamBase, TeamState } from '../types/team';
 
@@ -60,12 +62,8 @@ function CompareContent({ world }: { world: GameWorld }) {
     // 交手记录与赛历、详情弹窗共用一个比分口径：常规时间比分 + 加时/点球标注。
     const matches: {
       season: number; home: string; away: string;
-      homeGoals: number; awayGoals: number;
       comp: string; round: string;
-      etHomeGoals?: number; etAwayGoals?: number;
-      extraTime?: boolean; penalties?: boolean;
-      penaltyHome?: number; penaltyAway?: number;
-      et?: boolean; pen?: string;
+      source: RegulatedScorelineSource;
     }[] = [];
 
     // Past seasons from matchHistory
@@ -76,12 +74,16 @@ function CompareContent({ world }: { world: GameWorld }) {
           season: m.season,
           home: m.homeId,
           away: m.awayId,
-          homeGoals: m.homeGoals,
-          awayGoals: m.awayGoals,
           comp: m.comp,
           round: '',
-          et: m.et,
-          pen: m.pen,
+          source: {
+            homeGoals: m.homeGoals,
+            awayGoals: m.awayGoals,
+            regHomeGoals: m.regHomeGoals,
+            regAwayGoals: m.regAwayGoals,
+            et: m.et,
+            pen: m.pen,
+          },
         });
       }
     }
@@ -96,29 +98,29 @@ function CompareContent({ world }: { world: GameWorld }) {
             season: world.seasonState.seasonNumber,
             home: r.homeTeamId,
             away: r.awayTeamId,
-            // 加时进球不再并入比分：并入后同一场比赛在这里显示 2-1，
-            // 在赛历与详情弹窗里却是 1-1。
-            homeGoals: r.homeGoals,
-            awayGoals: r.awayGoals,
             comp: r.competitionName,
             round: r.roundLabel,
-            etHomeGoals: r.etHomeGoals,
-            etAwayGoals: r.etAwayGoals,
-            extraTime: r.extraTime || undefined,
-            penalties: r.penalties || undefined,
-            penaltyHome: r.penaltyHome,
-            penaltyAway: r.penaltyAway,
+            // 展示用常规时间比分，胜负统计用含加时的最终比分。
+            source: {
+              homeGoals: r.homeGoals + (r.etHomeGoals ?? 0),
+              awayGoals: r.awayGoals + (r.etAwayGoals ?? 0),
+              ...(r.extraTime ? { regHomeGoals: r.homeGoals, regAwayGoals: r.awayGoals } : {}),
+              extraTime: r.extraTime || undefined,
+              penalties: r.penalties || undefined,
+              penaltyHome: r.penaltyHome,
+              penaltyAway: r.penaltyAway,
+            },
           });
         }
       }
     }
 
-    // 胜负计数跟着展示的比分走，即常规时间比分；点球决出的胜负由标注说明。
+    // 胜负与进球按最终比分（含加时）统计，与归档行口径一致。
     let aWins = 0, bWins = 0, draws = 0, aGoals = 0, bGoals = 0;
     for (const m of matches) {
       const aIsHome = m.home === teamA;
-      const aG = aIsHome ? m.homeGoals : m.awayGoals;
-      const bG = aIsHome ? m.awayGoals : m.homeGoals;
+      const aG = aIsHome ? m.source.homeGoals : m.source.awayGoals;
+      const bG = aIsHome ? m.source.awayGoals : m.source.homeGoals;
       aGoals += aG;
       bGoals += bG;
       if (aG > bG) aWins++;
@@ -200,7 +202,13 @@ function CompareContent({ world }: { world: GameWorld }) {
           {/* Historical stats */}
           {h2h && (
             <div className="bg-slate-800 rounded-xl border border-slate-700 p-4">
-              <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">历史荣誉</h3>
+              <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">历史荣誉
+                <InfoHint label="历史荣誉的数据说明">
+                  奖杯柜全历史保存，没有裁剪。
+                  <br />
+                  联赛冠军数与历史赛季数读的是每队赛季战绩，它只保留最近 {TEAM_SEASON_RECORDS_PER_TEAM} 季，更早的赛季不在统计内。
+                </InfoHint>
+              </h3>
               <div className="grid grid-cols-3 gap-2 text-center text-xs">
                 <div className="text-slate-200 font-bold">{h2h.aTrophies}</div>
                 <div className="text-slate-500">总奖杯</div>
@@ -219,7 +227,13 @@ function CompareContent({ world }: { world: GameWorld }) {
           {h2h && h2h.matches.length > 0 && (
             <div className="bg-slate-800 rounded-xl border border-slate-700 overflow-hidden">
               <div className="px-4 py-3 border-b border-slate-700/60">
-                <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider">交手记录</h3>
+                <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 uppercase tracking-wider">交手记录
+                  <InfoHint label="交手记录的数据说明">
+                    归档比赛只保留最近 {MATCH_HISTORY_SEASONS} 季，加上本季赛程；更早的交手已随存档裁剪，无法还原。
+                    <br />
+                    胜负与进球按常规时间比分统计，加时与点球只作标注。
+                  </InfoHint>
+                </h3>
               </div>
               {/* Summary bar */}
               <div className="px-4 py-3 border-b border-slate-700/30">
@@ -246,10 +260,10 @@ function CompareContent({ world }: { world: GameWorld }) {
               <div className="divide-y divide-slate-700/30 max-h-48 overflow-y-auto">
                 {[...h2h.matches].reverse().map((m, i) => {
                   const aIsHome = m.home === teamA;
-                  const aScore = aIsHome ? m.homeGoals : m.awayGoals;
-                  const bScore = aIsHome ? m.awayGoals : m.homeGoals;
+                  const aScore = aIsHome ? m.source.homeGoals : m.source.awayGoals;
+                  const bScore = aIsHome ? m.source.awayGoals : m.source.homeGoals;
                   const resultColor = aScore > bScore ? a.color : bScore > aScore ? b.color : '#94a3b8';
-                  const line = formatScoreline(m);
+                  const line = formatRegulatedScoreline(m.source);
                   return (
                     <div key={i} className="flex items-center gap-2 px-4 py-2 text-xs">
                       <span className="text-[10px] text-slate-600 w-8 shrink-0">S{m.season}</span>

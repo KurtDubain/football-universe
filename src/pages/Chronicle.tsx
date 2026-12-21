@@ -1,13 +1,14 @@
 import { useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useGameStore } from '../store/game-store';
-import { formatLeagueTransition, getTeamName, getTeamShortName, getCoachName, formatScoreline } from '../utils/format';
+import { formatLeagueTransition, getTeamName, getTeamShortName, getCoachName, formatRegulatedScoreline } from '../utils/format';
 import type { GameWorld, MatchHistoryEntry } from '../engine/season/season-manager';
 import type { TeamBase, SeasonRecord } from '../types/team';
 import { SegmentedControl } from '../components/ui';
 import { COACH_CHANGE_CALM_MAX, COACH_CHANGE_TURBULENT_MIN } from '../config/coach-change-narrative';
 import SeasonAwardsBlock from '../components/SeasonAwardsBlock';
 import WorldProgressEmptyState from '../components/WorldProgressEmptyState';
+import { MATCH_HISTORY_SEASONS, TEAM_SEASON_RECORDS_PER_TEAM } from '../engine/season/storage-limits';
 import {
   countTopFlightChampionTitles,
   formatSeasonCompetitionStats,
@@ -422,6 +423,16 @@ function SeasonDetail({ world, seasonNumber, onBack }: { world: GameWorld; seaso
           {paragraphs.map((p, i) => (
             <p key={i} className="text-xs sm:text-sm text-slate-400 leading-relaxed text-center italic">{p}</p>
           ))}
+          {!isCurrentSeason && seasonMatches.length === 0 && (
+            <p className="text-center text-[10px] text-slate-500">
+              该赛季的比赛明细已随存档裁剪（只保留最近 {MATCH_HISTORY_SEASONS} 季），难忘比赛与大洲对抗因此无法还原。
+            </p>
+          )}
+          {!isCurrentSeason && seasonRecords.length === 0 && (
+            <p className="text-center text-[10px] text-slate-500">
+              该赛季的球队战绩已随存档裁剪（每队只保留最近 {TEAM_SEASON_RECORDS_PER_TEAM} 季），各级积分榜因此无法还原。
+            </p>
+          )}
         </div>
       </div>
 
@@ -737,7 +748,8 @@ function MemMatch({ m, tb }: { m: MatchHistoryEntry; tb: Record<string, TeamBase
   const awayName = getTeamName(m.awayId, tb);
   const homeShortName = getTeamShortName(m.homeId, tb);
   const awayShortName = getTeamShortName(m.awayId, tb);
-  const line = formatScoreline(m);
+  // 归档行只存含加时的总比分，这里还原 90 分钟比分，与赛历保持同一口径。
+  const line = formatRegulatedScoreline(m);
   return (
     <div className="flex items-center gap-2 text-xs">
       <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: tb[m.homeId]?.color ?? '#666' }} />

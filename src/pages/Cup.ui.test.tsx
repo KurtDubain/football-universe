@@ -427,3 +427,57 @@ describe('super cup two-legged bracket', () => {
   });
 });
 
+describe('extra-time scoreline口径', () => {
+  /** 单场淘汰：常规时间 1:1，加时 1:0，总比分 2:1。 */
+  function extraTimeRound(): CupRound[] {
+    const decided = fixture('ET-R16-M1', 1, 'R16', 'c', 'd');
+    decided.result = { home: 2, away: 1, regHome: 1, regAway: 1, extraTime: true };
+    decided.winnerId = 'c';
+    return [{ roundNumber: 1, roundName: 'R16', completed: true, fixtures: [decided] }];
+  }
+
+  it('prints the 90-minute score and annotates extra time instead of folding it in', () => {
+    render(extraTimeRound());
+
+    const card = container.querySelector<HTMLElement>('[data-tie-id="ET-R16-M1"]')!;
+    const rows = [...card.querySelectorAll('.cup-bracket-team strong')].map(node => norm(node.textContent));
+    expect(rows).toEqual(['1', '1']);
+
+    // 德比名不再顶替加时标注：状态行同时给出德比名与加时比分。
+    expect(card.getAttribute('aria-label')).toContain('加时 1-0');
+    expect(card.querySelector('.cup-bracket-tie-meta')?.textContent).toContain('加时 1-0');
+    expect(card.querySelector('.cup-bracket-tie-meta')?.getAttribute('data-special')).toBe('true');
+    expect(card.textContent).not.toContain('含加时');
+  });
+
+  it('keeps the stored total readable on saves written before the regulation score', () => {
+    const legacy = fixture('ET-R16-M2', 1, 'R16', 'c', 'd');
+    legacy.result = { home: 2, away: 1, extraTime: true };
+    legacy.winnerId = 'c';
+    render([{ roundNumber: 1, roundName: 'R16', completed: true, fixtures: [legacy] }]);
+
+    const card = container.querySelector<HTMLElement>('[data-tie-id="ET-R16-M2"]')!;
+    const rows = [...card.querySelectorAll('.cup-bracket-team strong')].map(node => norm(node.textContent));
+    expect(rows).toEqual(['2', '1']);
+    expect(card.getAttribute('aria-label')).toMatch(/，加时$/);
+  });
+
+  it('splits a two-legged leg the same way and keeps the aggregate on full-time totals', () => {
+    const leg1 = fixture('ET-QF-M1-L1', 1, 'QF-L1', 'a', 'b');
+    leg1.result = { home: 1, away: 1, regHome: 1, regAway: 1, extraTime: true };
+    const leg2 = fixture('ET-QF-M1-L2', 2, 'QF-L2', 'b', 'a');
+    leg2.result = { home: 0, away: 1 };
+    leg2.winnerId = 'a';
+    render([
+      { roundNumber: 1, roundName: 'QF-L1', completed: true, fixtures: [leg1] },
+      { roundNumber: 2, roundName: 'QF-L2', completed: true, fixtures: [leg2] },
+    ]);
+
+    const card = container.querySelector<HTMLElement>('[data-tie-id="ET-QF-M1-L1"]')!;
+    expect(norm(card.querySelector('[data-testid="cup-tie-leg-1-score"]')?.textContent)).toBe('恒大 1-1 国安');
+    expect(norm(card.querySelector('[data-testid="cup-tie-leg-1-extra-time"]')?.textContent)).toBe('加时 0-0');
+    // 总比分是真实的两回合合计，仍然按含加时的最终比分算。
+    expect(norm(card.querySelector('[data-testid="cup-tie-aggregate"]')?.textContent)).toBe('总比分 2-1 · 恒大晋级');
+  });
+});
+

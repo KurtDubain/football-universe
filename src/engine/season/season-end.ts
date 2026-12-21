@@ -32,6 +32,7 @@ import { completeWorldCupEdition } from '../cups/world-cup-host';
 import { getAllTeamIds, createNewsId, cnRoundLabel } from './helpers';
 import { GameWorld, NewsItem } from './season-manager';
 import { processCoachFiring } from '../coaches/coach-hiring';
+import { backfillMissingContractEnds } from '../coaches/coach-contract-backfill';
 import { getTeamCoachId } from '../coaches/coach-lookup';
 import { renewChanceWithTags, trophyExitChanceWithTags } from '../coaches/coach-tags';
 import { computeSelectedPlayerBoosts } from '../players/player-boosts';
@@ -45,6 +46,10 @@ import {
 } from '../awards/award-scoring';
 import type { LeagueTier } from '../awards/award-weights';
 import { leagueGoalsOf } from '../players/player-stat-fields';
+import {
+  determinePromotionRelegation,
+  applyPlayoffResults,
+} from '../standings/promotion-relegation';
 import { processTransferWindow } from '../transfers/transfer-window';
 import { resolveSquadTargets, topUpSquads } from '../transfers/squad-topup';
 import { applyFreeAgentReplacements, processRetirements } from '../players/retirement';
@@ -315,12 +320,41 @@ export function handleSeasonEnd(world: GameWorld, options?: { favoriteTeamIds?: 
   const southernCupWinner = continentalCups.southern_cup?.completed ? continentalCups.southern_cup.winnerId : undefined;
   const easternCupWinner = continentalCups.eastern_cup?.completed ? continentalCups.eastern_cup.winnerId : undefined;
 
+  // ── Promotion / relegation ────────────────────────────────────
+  // Applied here rather than in the relegation-playoff window: until the
+  // season is settled, `teamStates[*].leagueLevel` must keep describing the
+  // league each team actually played, because the standings, the honour pass,
+  // coach renewal and every page still read this season. The playoff window
+  // plays its fixtures and emits its news; the level change lands here, with
+  // the rest of the settlement. Recomputed from the same deterministic inputs
+  // the playoff window used, so the two can never disagree.
+  if (world.league1Standings.length > 0 && world.league2Standings.length > 0 && world.league3Standings.length > 0) {
+    const proRelPending = determinePromotionRelegation(
+      world.league1Standings,
+      world.league2Standings,
+      world.league3Standings,
+      seasonNumber,
+    );
+    const playoffWindow = world.seasonState.calendar.find(w => w.type === 'relegation_playoff');
+    const proRelFinal = applyPlayoffResults(proRelPending, playoffWindow?.results ?? []);
+    for (const p of proRelFinal.promoted) {
+      if (!teamStates[p.teamId]) continue;
+      teamStates[p.teamId] = { ...teamStates[p.teamId], leagueLevel: p.to as 1 | 2 | 3 };
+    }
+    for (const r of proRelFinal.relegated) {
+      if (!teamStates[r.teamId]) continue;
+      teamStates[r.teamId] = { ...teamStates[r.teamId], leagueLevel: r.to as 1 | 2 | 3 };
+    }
+  }
+
   // Promotion / relegation — derive ACTUAL movements from teamStates
   const proRelStandings: Record<number, StandingEntry[]> = {
     1: world.league1Standings, 2: world.league2Standings, 3: world.league3Standings,
   };
   const actualPromoted: { teamId: string; from: number; to: number }[] = [];
   const actualRelegated: { teamId: string; from: number; to: number }[] = [];
+  /** The league each team actually played this season, for facts about it. */
+  const playedLevelByTeam: Record<string, number> = {};
   for (const teamId of getAllTeamIds(teamStates)) {
     const currentLevel = teamStates[teamId].leagueLevel;
     let playedLevel = currentLevel;
@@ -330,6 +364,7 @@ export function handleSeasonEnd(world: GameWorld, options?: { favoriteTeamIds?: 
         break;
       }
     }
+    playedLevelByTeam[teamId] = playedLevel;
     if (currentLevel < playedLevel) actualPromoted.push({ teamId, from: playedLevel, to: currentLevel });
     else if (currentLevel > playedLevel) actualRelegated.push({ teamId, from: playedLevel, to: currentLevel });
   }
@@ -491,12 +526,16 @@ export function handleSeasonEnd(world: GameWorld, options?: { favoriteTeamIds?: 
   for (const fId of cupFinalists) {
     if (!fId) continue;
     const teamState = teamStates[fId];
-    if (teamState && teamState.leagueLevel >= 2) {
+    // The cup was won in the league the club actually played, so the underdog
+    // line reads the played level — by now `teamStates` already holds the
+    // post-settlement one.
+    const playedLevel = playedLevelByTeam[fId] ?? teamState?.leagueLevel ?? 1;
+    if (teamState && playedLevel >= 2) {
       news.push({
         id: createNewsId(seasonNumber, windowIndex, `underdog-${fId}`),
         seasonNumber, windowIndex, type: 'upset',
         title: `黑马奇迹！${world.teamBases[fId]?.name} 以下克上夺冠！`,
-        description: `来自${teamState.leagueLevel === 2 ? '甲级' : '乙级'}联赛的${world.teamBases[fId]?.name}在杯赛中上演了不可思议的夺冠之旅！`,
+        description: `来自${playedLevel === 2 ? '甲级' : '乙级'}联赛的${world.teamBases[fId]?.name}在杯赛中上演了不可思议的夺冠之旅！`,
       });
     }
   }
@@ -809,13 +848,19 @@ export function handleSeasonEnd(world: GameWorld, options?: { favoriteTeamIds?: 
   const squadTargets = resolveSquadTargets({
     teamIds: Object.keys(squads),
     cashByTeam: Object.fromEntries(
-      Object.keys(squads).map(id => [id, world.teamFinances[id]?.cash ?? 0]),
+      // Post-prize cash: the income pass above already ran, so the window and
+      // the top-up pass both size squads against the money a club actually has.
+      Object.keys(squads).map(id => [id, teamFinances[id]?.cash ?? 0]),
     ),
     doctrines: world.clubDoctrines,
     climate: leagueClimate,
   });
   const transferResult = processTransferWindow(
-    { ...world, squads, playerStats, freeAgentPool }, rng,
+    // `teamStates` carries the promotion/relegation applied at the top of this
+    // function and `teamFinances` the prize money just booked — passing the
+    // pre-settlement `world` here used to make the window bid with last
+    // season's cash.
+    { ...world, squads, playerStats, freeAgentPool, teamStates, teamFinances }, rng,
     { favoriteTeamIds: favoriteSet, squadTargets },
   );
   // v17 — always pick up the pool the transfer engine returns (may grow
@@ -1101,6 +1146,27 @@ export function handleSeasonEnd(world: GameWorld, options?: { favoriteTeamIds?: 
     3: world.league3Standings,
   };
 
+  /**
+   * Where a team finished in the league it actually played this season.
+   *
+   * `teamStates[*].leagueLevel` already carries the post-settlement level by
+   * the time the coach pass and the season-end reset run, so reading
+   * `allStandings[teamStates[id].leagueLevel]` looked the team up in a table it
+   * never appeared in: a promoted champion came back as "not found" and was
+   * scored as if it had finished last (or, in the renewal pass, at ratio 0 —
+   * the flat 0.70 every moved club used to get). Searching all three tables
+   * answers the question the callers actually mean.
+   */
+  function playedStandingOf(teamId: string): { standings: StandingEntry[]; position: number } {
+    for (const level of [1, 2, 3] as const) {
+      const rows = allStandings[level] ?? [];
+      const index = rows.findIndex((row) => row.teamId === teamId && row.played > 0);
+      if (index >= 0) return { standings: rows, position: index + 1 };
+    }
+    const rows = allStandings[teamStates[teamId]?.leagueLevel ?? 1] ?? [];
+    return { standings: rows, position: rows.length };
+  }
+
   for (const teamId of getAllTeamIds(teamStates)) {
     const teamState = teamStates[teamId];
     // Find this team's standings entry — search ALL leagues since leagueLevel
@@ -1296,7 +1362,14 @@ export function handleSeasonEnd(world: GameWorld, options?: { favoriteTeamIds?: 
     const firingResult = processCoachFiring(teamId, coachId, world.teamBases[teamId], allCoachData, seasonNumber, rng);
 
     coachStates[coachId] = { ...coachStates[coachId], ...firingResult.firedCoachUpdate };
-    coachStates[firingResult.newCoachId] = { ...coachStates[firingResult.newCoachId], ...firingResult.newCoachUpdate };
+    if (firingResult.caretakerBase) {
+      coachBases = { ...coachBases, [firingResult.newCoachId]: firingResult.caretakerBase };
+    }
+    coachStates[firingResult.newCoachId] = {
+      ...(coachStates[firingResult.newCoachId] ?? {}),
+      ...firingResult.newCoachUpdate,
+      id: firingResult.newCoachId,
+    };
     teamStates[teamId] = { ...teamStates[teamId], coachPressure: 5 };
 
     const careerList = [...(coachCareers[coachId] ?? [])];
@@ -1330,6 +1403,9 @@ export function handleSeasonEnd(world: GameWorld, options?: { favoriteTeamIds?: 
   // ── Coach contract expiry ──────────────────────────────────
   // Reads `currentTeamId` and `contractEnd` from LOCAL coachStates so
   // changes from the voluntary-departure loop above are picked up here.
+  // Saves written before seeded coaches carried a contract end still hold
+  // "no contract" states that this pass would skip forever; backfill them first.
+  Object.assign(coachStates, backfillMissingContractEnds(coachStates, seasonNumber));
   for (const teamId of getAllTeamIds(teamStates)) {
     // Skip teams whose coach was just installed via retirement replacement —
     // their contract was just generated; nothing to expire this season.
@@ -1340,8 +1416,7 @@ export function handleSeasonEnd(world: GameWorld, options?: { favoriteTeamIds?: 
     if (!coachState?.contractEnd || coachState.contractEnd > seasonNumber) continue;
 
     // Contract expired — decide renewal
-    const standings = allStandings[teamStates[teamId].leagueLevel] ?? [];
-    const pos = standings.findIndex(s => s.teamId === teamId) + 1;
+    const { standings, position: pos } = playedStandingOf(teamId);
     const total = standings.length;
     const ratio = total > 0 ? pos / total : 1;
     const wonTrophy = teamId === league1Champion || teamId === leagueCupWinner || teamId === superCupWinner;
@@ -1369,11 +1444,14 @@ export function handleSeasonEnd(world: GameWorld, options?: { favoriteTeamIds?: 
       const firingResult = processCoachFiring(teamId, coachId, world.teamBases[teamId], allCoachData, seasonNumber, rng);
 
       coachStates[coachId] = { ...coachStates[coachId], ...firingResult.firedCoachUpdate };
-      if (coachStates[firingResult.newCoachId]) {
-        coachStates[firingResult.newCoachId] = { ...coachStates[firingResult.newCoachId], ...firingResult.newCoachUpdate };
-      } else {
-        coachStates[firingResult.newCoachId] = { id: firingResult.newCoachId, currentTeamId: teamId, isUnemployed: false, unemployedSince: null, contractEnd: seasonNumber + rng.nextInt(2, 4) };
+      if (firingResult.caretakerBase) {
+        coachBases = { ...coachBases, [firingResult.newCoachId]: firingResult.caretakerBase };
       }
+      coachStates[firingResult.newCoachId] = {
+        ...(coachStates[firingResult.newCoachId] ?? {}),
+        ...firingResult.newCoachUpdate,
+        id: firingResult.newCoachId,
+      };
       teamStates[teamId] = { ...teamStates[teamId], coachPressure: 5 };
 
       const careerList = [...(coachCareers[coachId] ?? [])];
@@ -1461,9 +1539,7 @@ export function handleSeasonEnd(world: GameWorld, options?: { favoriteTeamIds?: 
   // rather than spinning a fresh copy here.
   for (const teamId of getAllTeamIds(teamStates)) {
     const state = teamStates[teamId];
-    const standings = allStandings[state.leagueLevel] ?? [];
-    const entry = standings.find((s) => s.teamId === teamId);
-    const position = entry ? standings.indexOf(entry) + 1 : standings.length;
+    const { standings, position } = playedStandingOf(teamId);
 
     teamStates[teamId] = applySeasonEndReset(state, position, standings.length);
   }

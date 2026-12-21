@@ -233,6 +233,13 @@ function PlayerDetailContent({ world, uuid }: { world: GameWorld; uuid: string }
   }, [world, uuid, teamId]);
 
   if (!player || !team || !teamId) {
+    // A pooled free agent has no club (the market sentinel is not a team), so
+    // they land here too. The transfers page links every record to this route,
+    // so without this branch every free agent read as "未找到".
+    const pooled = world.freeAgentPool?.find((p) => p.uuid === uuid);
+    if (pooled) {
+      return <FreeAgentView player={pooled} world={world} />;
+    }
     // The uuid isn't on any active squad. Before falling back to the
     // generic "未找到" dead-end, check the retirement archive — old links
     // to retired players should land on a graceful "已退役" view that
@@ -983,6 +990,63 @@ function AttrBar({ label, value, max, color }: { label: string; value: number; m
  * Career stats come from finished-season history plus the preserved current
  * stats row, so retired players are not reduced to their final-season totals.
  */
+function FreeAgentView({
+  player,
+  world,
+}: {
+  player: Player;
+  world: GameWorld;
+}) {
+  const releasedFromId = player.releasedFromTeamId;
+  const releasedFrom = releasedFromId ? world.teamBases[releasedFromId] : undefined;
+  return (
+    <div className="max-w-2xl space-y-5">
+      <div className="bg-gradient-to-br from-slate-800 to-slate-800/60 rounded-lg border border-slate-700/60 p-5">
+        <div className="flex items-center gap-2 mb-3 flex-wrap">
+          <span className="text-[10px] px-2 py-0.5 rounded bg-slate-700/60 text-slate-400 font-medium inline-flex items-center gap-1">
+            <Icon name="building" size={11} /> 自由球员
+          </span>
+          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-700/60 text-slate-400">
+            {posLabel[player.position] ?? player.position}
+          </span>
+        </div>
+        <h2 className="text-xl font-bold text-slate-100">{player.name ?? `${player.number}号球员`}</h2>
+        <div className="mt-1.5 flex items-center gap-2 flex-wrap text-xs text-slate-400">
+          {releasedFrom ? (
+            <>
+              <span>前</span>
+              <Link
+                to={`/team/${releasedFromId}`}
+                className="flex items-center gap-1 text-blue-400 hover:text-blue-300"
+              >
+                <span className="w-2 h-2 rounded-full" style={{ backgroundColor: releasedFrom.color }} />
+                {releasedFrom.name}
+              </Link>
+            </>
+          ) : (
+            <span>自由市场</span>
+          )}
+          <span className="text-slate-500">
+            {player.age}岁 · 能力 {player.rating}
+            {player.marketValue > 0 ? ` · 市值 ${formatMarketValue(player.marketValue)}` : ''}
+          </span>
+        </div>
+        <p className="mt-3 text-xs text-slate-400">
+          该球员目前不在任何球队阵容中，等待转会窗口签约；签约后本页面会显示其所在球队与本季数据。
+        </p>
+      </div>
+
+      <TransferHistorySection world={world} playerUuid={player.uuid} />
+
+      <p className="text-[11px] text-slate-500 text-center">
+        自由球员名单与签约记录可在
+        <Link to="/transfers" className="text-blue-400 hover:text-blue-300 mx-1">转会窗口</Link>
+        查看。
+      </p>
+    </div>
+  );
+}
+
 function RetiredPlayerView({
   retired,
   world,

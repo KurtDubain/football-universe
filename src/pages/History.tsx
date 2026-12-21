@@ -7,6 +7,8 @@ import { getTeamName, getCoachName } from '../utils/format';
 import { formatMoney } from '../engine/economy/finance';
 import SeasonReview from '../components/SeasonReview';
 import AchievementHall from '../components/AchievementHall';
+import InfoHint from '../components/InfoHint';
+import { MATCH_HISTORY_SEASONS } from '../engine/season/storage-limits';
 import type { GameWorld, GodHandIntervention } from '../engine/season/season-manager';
 import { PageHeader, PageShell, SegmentedControl } from '../components/ui';
 import { rankClubCoefficients } from '../engine/rankings/club-coefficient';
@@ -714,7 +716,13 @@ function HistoryContent({ world, favoriteTeamIds }: { world: GameWorld; favorite
 
           {/* Continental Power Rankings */}
           <div className="bg-[var(--surface-panel)] rounded-lg border border-slate-700 p-4">
-            <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">大洲对抗</h3>
+            <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">大洲对抗
+              <InfoHint label="大洲对抗的数据说明">
+                球队数、平均 OVR、顶级联赛球队数与总奖杯读的是当前阵容与奖杯柜，全历史保存。
+                <br />
+                跨洲胜率只统计归档比赛，而归档只保留最近 {MATCH_HISTORY_SEASONS} 季，更早的跨洲交手已随存档裁剪。
+              </InfoHint>
+            </h3>
             {(() => {
               const continents: Record<string, { teams: string[]; trophies: number; avgOvr: number; l1Count: number; wins: number; losses: number }> = {};
               for (const [tid, base] of Object.entries(world.teamBases)) {
