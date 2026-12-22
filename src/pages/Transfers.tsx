@@ -213,7 +213,7 @@ function TransferRow({ record, world, isSwap }: { record: TransferRecord; world:
 
   return (
     <div className="px-3 py-2 hover:bg-slate-700/20 transition-colors">
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1 sm:gap-2">
         {/* Position */}
         <span className={`${POSITION_CHIP_BASE} ${POSITION_CHIP[record.position]} shrink-0 font-medium`}>
           {posLabel[record.position]}
@@ -233,22 +233,24 @@ function TransferRow({ record, world, isSwap }: { record: TransferRecord; world:
           {record.playerName}
         </Link>
 
-        {/* From → To */}
+        {/* From → To。窄屏上这个容器可能比内容窄：球队名此前是 nowrap 的弹性子项、不会收缩，
+            于是直接溢出到右侧金额上（390 宽实测有行的队名压住金额）。现在两个队名都允许收缩并
+            按省略号截断，完整队名仍在悬停说明里；行内间距与色点在手机上也收紧一档，桌面不变。 */}
         <div className="flex items-center gap-1.5 flex-1 min-w-0 text-xs">
-          <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: fromColor }} />
+          <span className="w-1 h-1 sm:w-1.5 sm:h-1.5 rounded-full shrink-0" style={{ backgroundColor: fromColor }} />
           <TransferTeamLink
             teamId={record.fromTeamId}
             teamName={record.fromTeamName}
             shortName={fromTeam?.shortName}
-            className="whitespace-nowrap text-slate-400 hover:text-blue-300"
+            className="min-w-0 truncate text-slate-400 hover:text-blue-300"
           />
           <span className={`${arrowColor} font-bold shrink-0`} title={isSwap ? '互换交易' : undefined}>{arrow}</span>
-          <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: toColor }} />
+          <span className="w-1 h-1 sm:w-1.5 sm:h-1.5 rounded-full shrink-0" style={{ backgroundColor: toColor }} />
           <TransferTeamLink
             teamId={record.toTeamId}
             teamName={record.toTeamName}
             shortName={toTeam?.shortName}
-            className="whitespace-nowrap font-medium text-slate-200 hover:text-blue-300"
+            className="min-w-0 truncate font-medium text-slate-200 hover:text-blue-300"
           />
         </div>
 
