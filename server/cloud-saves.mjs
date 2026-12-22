@@ -18,7 +18,7 @@
  */
 import { createServer } from 'node:http';
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { gzipSync, gunzipSync } from 'node:zlib';
+import { createGunzip, gzipSync, gunzipSync } from 'node:zlib';
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
@@ -79,6 +79,58 @@ function send(res, status, body) {
   res.end(payload);
 }
 
+/** 客户端是否接受 gzip 响应；q=0 视为不接受。 */
+function acceptsGzip(req) {
+  const header = req.headers['accept-encoding'];
+  if (typeof header !== 'string') return false;
+  return header.split(',').some((part) => {
+    const [name, ...params] = part.trim().split(';').map((piece) => piece.trim());
+    if (name.toLowerCase() !== 'gzip') return false;
+    const q = params.find((piece) => piece.toLowerCase().startsWith('q='));
+    if (!q) return true;
+    const value = Number.parseFloat(q.slice(2));
+    return Number.isFinite(value) && value > 0;
+  });
+}
+
+/**
+ * 解压请求体，并把解压后的体积也限制在 MAX_BYTES 以内（防压缩炸弹）。
+ * 不用 zlib 的 maxOutputLength，是为了在 Node 16 上也能跑。
+ */
+function gunzipCapped(raw) {
+  return new Promise((resolve, reject) => {
+    const gunzip = createGunzip();
+    const chunks = [];
+    let size = 0;
+    gunzip.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > MAX_BYTES) {
+        gunzip.destroy(new HttpError(413, '存档超出云端大小上限'));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    gunzip.on('end', () => resolve(Buffer.concat(chunks)));
+    gunzip.on('error', (error) => reject(error));
+    gunzip.end(raw);
+  });
+}
+
+/** 请求体按 Content-Encoding 解码；没有编码头就原样返回。 */
+async function decodeBody(req, raw) {
+  const encoding = (req.headers['content-encoding'] ?? '').toString().trim().toLowerCase();
+  if (encoding === '' || encoding === 'identity') return raw;
+  if (encoding !== 'gzip' && encoding !== 'x-gzip') {
+    throw new HttpError(415, '不支持的请求编码');
+  }
+  try {
+    return await gunzipCapped(raw);
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    throw new HttpError(400, '存档不是合法的 gzip');
+  }
+}
+
 async function readBody(req) {
   const declared = Number.parseInt(req.headers['content-length'] ?? '', 10);
   if (Number.isFinite(declared) && declared > MAX_BYTES) {
@@ -91,7 +143,7 @@ async function readBody(req) {
     if (size > MAX_BYTES) throw new HttpError(413, '存档超出云端大小上限');
     chunks.push(chunk);
   }
-  return Buffer.concat(chunks);
+  return await decodeBody(req, Buffer.concat(chunks));
 }
 
 const dataPath = (id) => join(DIR, `${id}.json.gz`);
@@ -187,18 +239,37 @@ async function handlePut(req, res, url) {
   send(res, 201, meta);
 }
 
-async function handleGet(res, url) {
+async function handleGet(req, res, url) {
   const id = requireId(url.pathname);
   const meta = await readMeta(id);
   if (!meta) throw new HttpError(404, '云端没有这份存档');
+  let stored;
+  try {
+    stored = await readFile(dataPath(id));
+  } catch {
+    throw new HttpError(500, '云端存档数据缺失或已损坏');
+  }
   let text;
   try {
-    text = gunzipSync(await readFile(dataPath(id))).toString('utf8');
+    text = gunzipSync(stored).toString('utf8');
   } catch {
     throw new HttpError(500, '云端存档数据缺失或已损坏');
   }
   const digest = createHash('sha256').update(text, 'utf8').digest('hex');
   if (meta.sha256 && digest !== meta.sha256) throw new HttpError(500, '云端存档校验失败');
+  if (acceptsGzip(req)) {
+    // 落盘时就是 gzip：客户端接受 gzip 时直接发这份字节，省掉解压再压缩。
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Encoding': 'gzip',
+      'Content-Length': stored.length,
+      'Vary': 'Accept-Encoding',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    res.end(stored);
+    return;
+  }
   send(res, 200, text);
 }
 
@@ -224,12 +295,13 @@ const server = createServer((req, res) => {
 
     if (url.pathname === '/saves') {
       if (method !== 'GET') throw new HttpError(405, '不支持的方法');
-      send(res, 200, { saves: await listSaves() });
+      // capabilities 让新客户端知道能不能按 gzip 上传；老客户端不读这个字段。
+      send(res, 200, { saves: await listSaves(), capabilities: { gzip: true } });
       return;
     }
     if (url.pathname.startsWith('/saves/')) {
       if (method === 'PUT') return handlePut(req, res, url);
-      if (method === 'GET') return handleGet(res, url);
+      if (method === 'GET') return handleGet(req, res, url);
       if (method === 'DELETE') return handleDelete(res, url);
       throw new HttpError(405, '不支持的方法');
     }

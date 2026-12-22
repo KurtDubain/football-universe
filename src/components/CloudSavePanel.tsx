@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { importCurrentSave } from '../store/save-backup';
 import { SAVE_STORAGE_KEY } from '../store/save-schema';
 import {
@@ -11,6 +11,8 @@ import {
   uploadCurrentSave,
   writeCloudSaveConfig,
   type CloudSaveConfig,
+  type CloudSavePhase,
+  type CloudSaveProgress,
   type CloudSaveSummary,
 } from '../services/cloud-saves';
 
@@ -20,15 +22,45 @@ function formatBytes(bytes: number): string {
   return `${(bytes / 1024).toFixed(0)} KB`;
 }
 
+/** 进度里的 0 字节要显示成「0 KB」，不能落到「未知大小」。 */
+function formatProgressBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
+  return formatBytes(bytes);
+}
+
 function formatSavedAt(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? '未知时间' : date.toLocaleString('zh-CN');
+}
+
+type PanelProgress = CloudSaveProgress & { speed: number };
+
+const PHASE_LABEL: Record<CloudSavePhase, string> = {
+  pack: '正在打包存档…',
+  upload: '正在上传',
+  download: '正在下载',
+  write: '正在写入本机…',
+};
+
+function progressLabel(progress: PanelProgress): string {
+  const label = PHASE_LABEL[progress.phase];
+  const counted = progress.phase === 'upload' || progress.phase === 'download';
+  if (!counted || progress.total <= 0) return label;
+  const speed = progress.speed > 0 ? ` · ${formatProgressBytes(Math.round(progress.speed))}/s` : '';
+  return `${label} ${formatProgressBytes(progress.loaded)} / ${formatProgressBytes(progress.total)}${speed}`;
+}
+
+function isAbortError(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'AbortError';
 }
 
 /**
  * 云存档面板：手动上传 / 下载，接在设置页已有的导出与导入之上。
  * 令牌只存在本机浏览器里；下载仍然走 `importCurrentSave` 的存档闸门，
  * 所以版本不对的云端存档会被原样拒绝，而不是被悄悄写进本机。
+ *
+ * 传输期间显示阶段、已传字节与速度，并允许取消：14 季存档的上传体有十几 MB，
+ * 没有进度的话界面只会一直灰着。
  */
 export default function CloudSavePanel({ season }: { season: number }) {
   const [config, setConfig] = useState<CloudSaveConfig | null>(() => readCloudSaveConfig());
@@ -36,26 +68,58 @@ export default function CloudSavePanel({ season }: { season: number }) {
   const [token, setToken] = useState('');
   const [name, setName] = useState('');
   const [saves, setSaves] = useState<CloudSaveSummary[] | null>(null);
+  const [gzip, setGzip] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [progress, setProgress] = useState<PanelProgress | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const progressRef = useRef<{ phase: CloudSavePhase | null; startedAt: number }>({ phase: null, startedAt: 0 });
 
   useEffect(() => {
     if (!config) return;
     let cancelled = false;
     listCloudSaves(config)
-      .then((list) => { if (!cancelled) setSaves(list); })
+      .then((list) => {
+        if (cancelled) return;
+        setSaves(list.saves);
+        setGzip(list.gzip);
+      })
       .catch((error: unknown) => {
         if (!cancelled) setMessage(error instanceof Error ? error.message : '读取云端列表失败');
       });
     return () => { cancelled = true; };
   }, [config]);
 
+  function reportProgress(next: CloudSaveProgress): void {
+    const now = performance.now();
+    if (progressRef.current.phase !== next.phase) {
+      progressRef.current = { phase: next.phase, startedAt: now };
+    }
+    const elapsedSeconds = (now - progressRef.current.startedAt) / 1000;
+    const counted = next.phase === 'upload' || next.phase === 'download';
+    const speed = counted && elapsedSeconds > 0.3 ? next.loaded / elapsedSeconds : 0;
+    setProgress({ ...next, speed });
+  }
+
+  function beginTransfer(): AbortController {
+    const controller = new AbortController();
+    abortRef.current = controller;
+    progressRef.current = { phase: null, startedAt: performance.now() };
+    return controller;
+  }
+
+  function endTransfer(): void {
+    abortRef.current = null;
+    progressRef.current = { phase: null, startedAt: 0 };
+    setProgress(null);
+  }
+
   async function run(action: () => Promise<void>): Promise<void> {
     setBusy(true);
     try {
       await action();
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : '操作失败');
+      setMessage(isAbortError(error) ? '已取消' : error instanceof Error ? error.message : '操作失败');
     } finally {
       setBusy(false);
     }
@@ -72,39 +136,68 @@ export default function CloudSavePanel({ season }: { season: number }) {
     setConfig(stored);
     setToken('');
     const list = await listCloudSaves(next);
-    setSaves(list);
-    setMessage(`已连接，云端有 ${list.length} 份存档`);
+    setSaves(list.saves);
+    setGzip(list.gzip);
+    setMessage(`已连接，云端有 ${list.saves.length} 份存档`);
   });
 
   const handleRefresh = () => run(async () => {
     if (!config) return;
     const list = await listCloudSaves(config);
-    setSaves(list);
-    setMessage(`云端有 ${list.length} 份存档`);
+    setSaves(list.saves);
+    setGzip(list.gzip);
+    setMessage(`云端有 ${list.saves.length} 份存档`);
   });
 
   const handleUpload = () => run(async () => {
     if (!config) return;
     const label = name.trim() || `第 ${season} 赛季 · ${new Date().toLocaleString('zh-CN')}`;
-    const meta = await uploadCurrentSave(config, { name: label, season });
-    setName('');
-    setSaves(await listCloudSaves(config));
-    setMessage(`已上传「${meta.name}」`);
+    const controller = beginTransfer();
+    try {
+      const meta = await uploadCurrentSave(config, {
+        name: label,
+        season,
+        gzip,
+        signal: controller.signal,
+        onProgress: reportProgress,
+      });
+      setName('');
+      const list = await listCloudSaves(config);
+      setSaves(list.saves);
+      setGzip(list.gzip);
+      setMessage(`已上传「${meta.name}」`);
+    } finally {
+      endTransfer();
+    }
   });
 
   const handleDownload = (summary: CloudSaveSummary) => run(async () => {
     if (!config) return;
     if (!window.confirm(`下载「${summary.name}」会覆盖本机当前存档，确定继续吗？`)) return;
-    const text = await downloadCloudSave(config, summary.id);
-    importCurrentSave(SAVE_STORAGE_KEY, text);
-    window.location.reload();
+    const controller = beginTransfer();
+    try {
+      const text = await downloadCloudSave(config, summary.id, {
+        expectedBytes: summary.bytes,
+        signal: controller.signal,
+        onProgress: reportProgress,
+      });
+      setProgress({ phase: 'write', loaded: 0, total: 0, speed: 0 });
+      // 写入本机是同步的校验 + 压缩（十几 MB 存档约一秒多），先把这一帧画出来再开始。
+      await new Promise<void>((resolve) => { requestAnimationFrame(() => setTimeout(resolve, 0)); });
+      importCurrentSave(SAVE_STORAGE_KEY, text);
+      window.location.reload();
+    } finally {
+      endTransfer();
+    }
   });
 
   const handleDelete = (summary: CloudSaveSummary) => run(async () => {
     if (!config) return;
     if (!window.confirm(`删除云端「${summary.name}」？本机存档不受影响。`)) return;
     await deleteCloudSave(config, summary.id);
-    setSaves(await listCloudSaves(config));
+    const list = await listCloudSaves(config);
+    setSaves(list.saves);
+    setGzip(list.gzip);
     setMessage(`已删除「${summary.name}」`);
   });
 
@@ -112,11 +205,19 @@ export default function CloudSavePanel({ season }: { season: number }) {
     clearCloudSaveConfig();
     setConfig(null);
     setSaves(null);
+    setGzip(false);
     setMessage('已断开连接，本机存档不受影响');
+  };
+
+  const handleCancel = () => {
+    abortRef.current?.abort();
   };
 
   const inputClass = 'w-full px-3 py-2 bg-slate-800 border border-slate-700 rounded-lg text-sm text-slate-200 placeholder:text-slate-500';
   const buttonClass = 'px-4 py-2 bg-slate-700 hover:bg-slate-600 disabled:opacity-50 disabled:cursor-not-allowed text-slate-200 text-sm rounded-lg transition-colors cursor-pointer';
+  const percent = progress && progress.total > 0
+    ? Math.min(100, (progress.loaded / progress.total) * 100)
+    : 0;
 
   return (
     <div className="bg-[var(--surface-panel)] rounded-lg border border-slate-700 p-4">
@@ -193,6 +294,30 @@ export default function CloudSavePanel({ season }: { season: number }) {
               ))}
             </ul>
           )}
+        </div>
+      )}
+
+      {progress && (
+        <div className="mt-2">
+          {percent > 0 && (
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-700">
+              {/*
+                刻意不加 CSS 过渡：下载时字节流事件很密，每次更新都会打断上一段过渡，
+                实测条子会一直停在个位数百分比（内联宽度 99.8% 时渲染只有 9.3%）。
+                直接按百分比渲染，进度条才跟得上真实的字节进度。
+              */}
+              <div className="h-full bg-emerald-500" style={{ width: `${percent.toFixed(1)}%` }} />
+            </div>
+          )}
+          <div className="mt-1 flex items-center justify-between gap-2">
+            <span className="text-[10px] text-slate-500 tabular-nums">{progressLabel(progress)}</span>
+            <button
+              className="shrink-0 text-[10px] text-slate-400 hover:text-blue-300 cursor-pointer"
+              onClick={handleCancel}
+            >
+              取消
+            </button>
+          </div>
         </div>
       )}
 
