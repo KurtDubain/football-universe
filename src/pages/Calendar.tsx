@@ -14,6 +14,7 @@ import {
   getWindowTypeLabel,
   formatScoreline,
 } from '../utils/format';
+import { fullTimeScore } from '../utils/full-time-score';
 
 export default function Calendar() {
   const world = useGameStore((s) => s.world);
@@ -140,11 +141,14 @@ export default function Calendar() {
                       {isCompleted && win.results.map(r => {
                         const homeTeam = world.teamBases[r.homeTeamId];
                         const awayTeam = world.teamBases[r.awayTeamId];
-                        // 常规时间比分是唯一决定胜负的比分，加时与点球只作标注。
+                        // 显示口径不变：常规时间比分 + 加时/点球标注。胜负着色按含加时的最终比分，
+                        // 与比赛详情弹窗一致——否则一场加时决出的杯赛在赛历里会被染成平局。
                         const line = formatScoreline(r);
+                        const fullTime = fullTimeScore(r);
                         return (
                           <button
                             key={r.fixtureId}
+                            data-testid={`calendar-result-${r.fixtureId}`}
                             onClick={() => handleResultClick(r)}
                             className="w-full flex items-center text-sm py-2 px-3 rounded-lg hover:bg-slate-700/40 cursor-pointer transition-colors text-left"
                           >
@@ -153,7 +157,7 @@ export default function Calendar() {
                               <span className="text-slate-200 whitespace-nowrap" title={getTeamName(r.homeTeamId, world.teamBases)}>{getTeamShortName(r.homeTeamId, world.teamBases)}</span>
                             </div>
                             <div className="flex items-center gap-1.5 px-3 shrink-0">
-                              <span className={`font-bold text-base ${r.homeGoals > r.awayGoals ? 'text-green-400' : r.homeGoals < r.awayGoals ? 'text-red-400' : 'text-slate-300'}`}>
+                              <span className={`font-bold text-base ${fullTime.home > fullTime.away ? 'text-green-400' : fullTime.home < fullTime.away ? 'text-red-400' : 'text-slate-300'}`}>
                                 {line.score}
                               </span>
                               {line.detail && (

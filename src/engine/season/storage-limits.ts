@@ -37,6 +37,8 @@ export const PLAYER_AWARDS_SEASONS = 50;
 export const TEAM_SEASON_RECORDS_PER_TEAM = 40;
 /** Keep player season rows only for this many recent completed seasons. */
 export const PLAYER_STATS_HISTORY_SEASONS = 25;
+/** Keep only the most recent N memorable matches (oldest are dropped first). */
+export const MEMORABLE_CAP = 30;
 
 function currentSeasonOf(world: GameWorld): number {
   return world.seasonState?.seasonNumber ?? 0;

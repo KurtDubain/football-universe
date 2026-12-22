@@ -24,6 +24,7 @@ import {
 } from '../feedback/game-feedback';
 import { Icon } from '../components/Icon';
 import CloudSavePanel from '../components/CloudSavePanel';
+import SaveCompositionPanel from '../components/SaveCompositionPanel';
 import { PageHeader, PageShell } from '../components/ui';
 import { SETTINGS_GUIDE_ITEMS } from './settings-guide';
 import {
@@ -581,6 +582,7 @@ function SettingsContent({ world }: { world: GameWorld }) {
           </button>
         </div>
         {saveMessage && <p role="status" aria-live="polite" className="mt-2 text-xs text-slate-400">{saveMessage}</p>}
+        <SaveCompositionPanel world={world} />
       </div>
 
       {/* Cloud saves: manual upload/download only, personal edition only */}

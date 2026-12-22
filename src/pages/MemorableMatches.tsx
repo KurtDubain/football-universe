@@ -3,10 +3,12 @@ import { useSearchParams } from 'react-router-dom';
 import { useGameStore } from '../store/game-store';
 import { useUiSessionState } from '../app/ui-session-state';
 import MatchLive from '../components/MatchLive';
+import InfoHint from '../components/InfoHint';
 import type { MatchResult } from '../types/match';
 import type { MemorableType } from '../types/memorable';
 import { SegmentedControl } from '../components/ui';
-import { formatScoreline } from '../utils/format';
+import { cnRoundLabel, formatScoreline } from '../utils/format';
+import { MEMORABLE_CAP } from '../engine/season/storage-limits';
 
 const TYPE_META: Record<MemorableType, { emoji: string; label: string; color: string }> = {
   blowout: { emoji: '💥', label: '大屠杀', color: 'text-red-400 bg-red-900/30 border-red-700/40' },
@@ -53,7 +55,12 @@ export default function MemorableMatches() {
     <div className="max-w-4xl space-y-4">
       <div className="flex items-center justify-between">
         <h2 className="text-xl sm:text-2xl font-bold text-slate-100">经典战役</h2>
-        <span className="text-xs text-slate-500">共 {memorable.length} 场 · 最近 {Math.min(30, memorable.length)} 场</span>
+        <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
+          最近 {memorable.length} 场
+          <InfoHint label="经典战役的数据说明" align="right">
+            经典战役只保留最近 {MEMORABLE_CAP} 场，更早的比赛已随存档裁剪，无法还原。
+          </InfoHint>
+        </span>
       </div>
 
       {/* Filter pills */}
@@ -119,8 +126,8 @@ export default function MemorableMatches() {
                             {line.detail && (
                               <span className="shrink-0 text-amber-400">{line.detail}</span>
                             )}
-                            <span className="truncate text-slate-600" title={`${m.result.competitionName} · ${m.result.roundLabel}`}>
-                              {m.result.competitionName} · {m.result.roundLabel}
+                            <span className="truncate text-slate-600" title={`${m.result.competitionName} · ${cnRoundLabel(m.result.roundLabel)}`}>
+                              {m.result.competitionName} · {cnRoundLabel(m.result.roundLabel)}
                             </span>
                           </div>
                         </div>

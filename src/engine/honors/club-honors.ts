@@ -1,5 +1,6 @@
 import type { GameWorld } from '../season/season-manager';
 import type { Trophy } from '../../types/team';
+import type { PlayerAward, PlayerAwardType } from '../../types/award';
 import type {
   Player,
   PlayerPosition,
@@ -359,4 +360,382 @@ export function clubLegendPlayers(
     || b.seasons.length - a.seasons.length
     || b.peakRating - a.peakRating
     || a.name.localeCompare(b.name));
+}
+
+/**
+ * 名人堂的入选规则。UI 的说明文案直接读这里，避免两处口径不一致。
+ *
+ * 贡献分只累计**已结束**的赛季：本季数据没有冻结的赛季评分，把它算进来
+ * 只会让榜单随每一轮跳动。
+ */
+export const CLUB_MERIT_RULES = {
+  /** 每支球队的功勋球员席位。 */
+  playerSeats: 8,
+  /** 每支球队的功勋教练席位。 */
+  coachSeats: 3,
+  /** 在本队至少效力这么多季才进候选，一两季的过客不占席位。 */
+  minPlayerSeasons: 3,
+  /** 逐季明细完整时，本队出场至少这么多场。 */
+  minPlayerAppearances: 60,
+  /** 奖杯只加小分：每座约等于一名主力小半个赛季的贡献量。 */
+  trophyBonus: 600,
+  /** 本队期间的个人奖项加成，按奖项分量。 */
+  awardBonus: {
+    mvp: 1500,
+    golden_boot: 1000,
+    best_forward: 800,
+    best_midfielder: 800,
+    best_defender: 800,
+    best_goalkeeper: 800,
+    young_player: 300,
+  } as Record<PlayerAwardType, number>,
+  /** 教练：每执教一季的基础分。 */
+  coachSeasonScore: 100,
+  /** 教练：任内每座奖杯。 */
+  coachTrophyBonus: 120,
+  /** 教练：任内每次带队升级。 */
+  coachPromotionBonus: 200,
+  /** 教练：任内每次非夺冠季的前三。 */
+  coachTopFinishBonus: 60,
+  /** 教练至少执教这么多季，或任内拿过奖，才进候选。 */
+  minCoachSeasons: 2,
+  /** 王朝核心：本队至少这么多冠。 */
+  dynastyTrophies: 3,
+  /** 一队一城：本队至少这么多季。 */
+  oneClubSeasons: 10,
+  /** 队史出场王的最低出场门槛。 */
+  appearanceKingMin: 100,
+  /** 队史射手王的最低进球门槛。 */
+  goalKingMin: 30,
+  /** 每人最多挂几个称号，超过就只留分量重的。 */
+  maxTitlesEach: 2,
+} as const;
+
+export type ClubMeritTitleKind =
+  | 'all_time_best'
+  | 'uncrowned_core'
+  | 'dynasty_core'
+  | 'one_club'
+  | 'appearance_king'
+  | 'goal_king'
+  | 'merit_coach'
+  | 'title_coach'
+  | 'promoter';
+
+/** 称号的中文名。放在推导层，页面与发布验证脚本读同一份。 */
+export const CLUB_MERIT_TITLE_LABELS: Record<ClubMeritTitleKind, string> = {
+  all_time_best: '队史第一人',
+  uncrowned_core: '无冕核心',
+  dynasty_core: '王朝核心',
+  one_club: '一队一城',
+  appearance_king: '队史出场王',
+  goal_king: '队史射手王',
+  merit_coach: '功勋教头',
+  title_coach: '冠军教头',
+  promoter: '带队升班',
+};
+
+/** 球队名人堂里的一名功勋球员。 */
+export interface ClubMeritPlayer {
+  uuid: string;
+  name: string;
+  position: PlayerPosition;
+  retired: boolean;
+  peakRating: number;
+  /** 在本队的效力赛季，升序。 */
+  seasons: number[];
+  appearances: number;
+  goals: number;
+  assists: number;
+  /** 随队奖杯数。 */
+  trophyCount: number;
+  /** 本队期间的个人奖项数。 */
+  awardCount: number;
+  /** 本队贡献分。 */
+  merit: number;
+  /** 按出场加权的本队赛季评分均分；没有可评分的赛季时为 null。 */
+  clubRating: number | null;
+  /** 本队逐季明细是否完整；false 时出场与进球只是可查到的部分。 */
+  statsComplete: boolean;
+  titles: ClubMeritTitleKind[];
+}
+
+/** 球队名人堂里的一位功勋教练。 */
+export interface ClubMeritCoach {
+  coachId: string;
+  coachName: string;
+  rating: number | null;
+  fromSeason: number;
+  toSeason: number | null;
+  /** 在本队的执教季数，多段执教合并计数。 */
+  seasons: number;
+  fired: boolean;
+  isCurrent: boolean;
+  retired: boolean;
+  trophyCount: number;
+  /** 任内带队升级次数。 */
+  promotions: number;
+  /** 任内最佳联赛名次；没有赛季记录时为 null。 */
+  bestPosition: number | null;
+  merit: number;
+  titles: ClubMeritTitleKind[];
+}
+
+/**
+ * 本队已结束赛季的贡献量。
+ *
+ * 权重读**出场**而不是分钟：`seasonScore` 的置信度因子本身就按出场读样本量，
+ * 再乘分钟会把「前锋 60 分钟被换下、门将踢满 90」重新变成位置税——这正是
+ * 评分表 v6 去掉的东西，贡献分不该把它请回来。
+ */
+function clubContribution(
+  world: GameWorld,
+  playerId: string,
+  teamId: string,
+): { weighted: number; appearances: number } {
+  let weighted = 0;
+  let appearances = 0;
+  for (const row of world.playerStatsHistory?.[playerId] ?? []) {
+    if (row.teamId !== teamId) continue;
+    if (row.seasonScore === undefined || !Number.isFinite(row.seasonScore)) continue;
+    if (row.appearances <= 0) continue;
+    weighted += row.seasonScore * row.appearances;
+    appearances += row.appearances;
+  }
+  return { weighted, appearances };
+}
+
+/**
+ * 这支球队的功勋球员，名额 {@link CLUB_MERIT_RULES.playerSeats} 位。
+ *
+ * 排序看本队贡献分：每季赛季评分 × 出场累计，加上随队奖杯与本队期间个人
+ * 奖项的小加成。所以无冠球队的核心同样能进，王朝球队也不会被冠军成员塞满。
+ */
+export function clubMeritPlayers(world: GameWorld, teamId: string): ClubMeritPlayer[] {
+  const rules = CLUB_MERIT_RULES;
+  const legends = clubLegendPlayers(world, teamId);
+  const awardsCache = new Map<string, PlayerAward[]>();
+  const awardsOf = (uuid: string): PlayerAward[] => {
+    let list = awardsCache.get(uuid);
+    if (!list) {
+      list = playerCareerAwards(world, uuid);
+      awardsCache.set(uuid, list);
+    }
+    return list;
+  };
+
+  const inducted: ClubMeritPlayer[] = [];
+  for (const legend of legends) {
+    if (legend.seasons.length < rules.minPlayerSeasons) continue;
+    // 逐季明细被裁掉的人查不到出场，只按赛季数放行，贡献分照实算（可能为 0）。
+    if (legend.statsComplete && legend.appearances < rules.minPlayerAppearances) continue;
+
+    const { weighted, appearances } = clubContribution(world, legend.uuid, teamId);
+    const clubAwards = awardsOf(legend.uuid).filter(award => award.teamId === teamId);
+    const awardBonus = clubAwards.reduce((sum, award) => sum + rules.awardBonus[award.type], 0);
+    inducted.push({
+      uuid: legend.uuid,
+      name: legend.name,
+      position: legend.position,
+      retired: legend.retired,
+      peakRating: legend.peakRating,
+      seasons: legend.seasons,
+      appearances: legend.appearances,
+      goals: legend.goals,
+      assists: legend.assists,
+      trophyCount: legend.trophies.length,
+      awardCount: clubAwards.length,
+      merit: weighted
+        + legend.trophies.length * rules.trophyBonus
+        + awardBonus,
+      clubRating: appearances > 0 ? weighted / appearances : null,
+      statsComplete: legend.statsComplete,
+      titles: [],
+    });
+  }
+
+  inducted.sort((a, b) =>
+    b.merit - a.merit
+    || b.trophyCount - a.trophyCount
+    || b.appearances - a.appearances
+    || b.peakRating - a.peakRating
+    || a.name.localeCompare(b.name));
+  const seats = inducted.slice(0, rules.playerSeats);
+  assignPlayerTitles(seats, legends, (world.teamTrophies[teamId] ?? []).length > 0);
+  return seats;
+}
+
+/** 每种称号只给一人，每人最多 {@link CLUB_MERIT_RULES.maxTitlesEach} 个，按分量从重到轻。 */
+function assignPlayerTitles(
+  seats: ClubMeritPlayer[],
+  pool: ClubLegendPlayer[],
+  clubHasTrophies: boolean,
+): void {
+  const rules = CLUB_MERIT_RULES;
+  const titles = new Map<string, ClubMeritTitleKind[]>();
+  const room = (uuid: string) => (titles.get(uuid)?.length ?? 0) < rules.maxTitlesEach;
+  const award = (uuid: string, kind: ClubMeritTitleKind) => {
+    const list = titles.get(uuid) ?? [];
+    if (list.length >= rules.maxTitlesEach || list.includes(kind)) return;
+    list.push(kind);
+    titles.set(uuid, list);
+  };
+  const seatOf = (uuid: string) => seats.find(player => player.uuid === uuid);
+
+  // 榜首一个称号，按球队底色换名字：无冠球队叫「无冕核心」，榜首自己就是王朝
+  // 的一部分时叫「王朝核心」，其余叫「队史第一人」。三个称号只留一个，避免
+  // 「第一人」和「王朝核心」并排挂在同一个人身上。
+  const top = seats[0];
+  if (top) {
+    const kind: ClubMeritTitleKind = !clubHasTrophies
+      ? 'uncrowned_core'
+      : top.trophyCount >= rules.dynastyTrophies ? 'dynasty_core' : 'all_time_best';
+    award(top.uuid, kind);
+  }
+  // 出场王 / 射手王按整个候选池算，头衔只在他已入选时挂出来——否则「队史」就是假的。
+  // 这两个排在「一队一城」前面：它们是硬指标，不会被忠诚奖挤掉。
+  const goalKing = [...pool].sort((a, b) => b.goals - a.goals || b.appearances - a.appearances)[0];
+  if (goalKing && goalKing.goals >= rules.goalKingMin) {
+    const seat = seatOf(goalKing.uuid);
+    if (seat) award(seat.uuid, 'goal_king');
+  }
+  const appearanceKing = [...pool].sort((a, b) => b.appearances - a.appearances || b.goals - a.goals)[0];
+  if (appearanceKing && appearanceKing.appearances >= rules.appearanceKingMin) {
+    const seat = seatOf(appearanceKing.uuid);
+    if (seat) award(seat.uuid, 'appearance_king');
+  }
+  // 一队一城：效力满十季里贡献最高的那位。
+  const oneClub = seats.find(player => player.seasons.length >= rules.oneClubSeasons && room(player.uuid));
+  if (oneClub) award(oneClub.uuid, 'one_club');
+
+  for (const player of seats) player.titles = titles.get(player.uuid) ?? [];
+}
+
+interface MergedTenure {
+  coachId: string;
+  coachName: string;
+  rating: number | null;
+  fromSeason: number;
+  toSeason: number | null;
+  seasons: number;
+  fired: boolean;
+  isCurrent: boolean;
+  retired: boolean;
+  trophies: Trophy[];
+  spells: { from: number; to: number }[];
+}
+
+/**
+ * 这支球队的功勋教练，名额 {@link CLUB_MERIT_RULES.coachSeats} 位。
+ *
+ * 同一教练在本队的多段执教合并成一行。排序看执教季数，奖杯、升级与前三
+ * 只做加成，所以把一支中游球队带成常年前三的教练同样排得进来。
+ */
+export function clubMeritCoaches(world: GameWorld, teamId: string): ClubMeritCoach[] {
+  const rules = CLUB_MERIT_RULES;
+  const currentSeason = world.seasonState?.seasonNumber ?? 0;
+  const records = world.teamSeasonRecords?.[teamId] ?? [];
+  const leagueTitleSeasons = new Set(
+    (world.teamTrophies[teamId] ?? [])
+      .filter(trophy => trophy.type === 'league1' || trophy.type === 'league2' || trophy.type === 'league3')
+      .map(trophy => trophy.seasonNumber),
+  );
+
+  const merged = new Map<string, MergedTenure>();
+  for (const tenure of clubCoachTenures(world, teamId)) {
+    const to = tenure.toSeason ?? currentSeason;
+    const existing = merged.get(tenure.coachId);
+    if (!existing) {
+      merged.set(tenure.coachId, {
+        coachId: tenure.coachId,
+        coachName: tenure.coachName,
+        rating: tenure.rating,
+        fromSeason: tenure.fromSeason,
+        toSeason: tenure.toSeason,
+        seasons: tenure.seasons,
+        fired: tenure.fired,
+        isCurrent: tenure.isCurrent,
+        retired: tenure.retired,
+        trophies: [...tenure.trophies],
+        spells: [{ from: tenure.fromSeason, to }],
+      });
+      continue;
+    }
+    existing.fromSeason = Math.min(existing.fromSeason, tenure.fromSeason);
+    existing.toSeason = existing.isCurrent || tenure.isCurrent
+      ? null
+      : Math.max(existing.toSeason ?? tenure.toSeason ?? to, tenure.toSeason ?? to);
+    existing.seasons += tenure.seasons;
+    existing.fired = existing.fired || tenure.fired;
+    existing.isCurrent = existing.isCurrent || tenure.isCurrent;
+    existing.trophies.push(...tenure.trophies);
+    existing.spells.push({ from: tenure.fromSeason, to });
+  }
+
+  const candidates: ClubMeritCoach[] = [];
+  for (const tenure of merged.values()) {
+    if (tenure.seasons < rules.minCoachSeasons && tenure.trophies.length === 0) continue;
+
+    let promotions = 0;
+    let topFinishes = 0;
+    let bestPosition: number | null = null;
+    for (const record of records) {
+      if (record.coachId !== tenure.coachId) continue;
+      if (!tenure.spells.some(spell => record.seasonNumber >= spell.from && record.seasonNumber <= spell.to)) continue;
+      if (record.promoted) promotions += 1;
+      if (bestPosition === null || record.leaguePosition < bestPosition) bestPosition = record.leaguePosition;
+      // 夺冠季的名次分归奖杯，不重复给。
+      if (record.leaguePosition <= 3 && !leagueTitleSeasons.has(record.seasonNumber)) topFinishes += 1;
+    }
+
+    candidates.push({
+      coachId: tenure.coachId,
+      coachName: tenure.coachName,
+      rating: tenure.rating,
+      fromSeason: tenure.fromSeason,
+      toSeason: tenure.toSeason,
+      seasons: tenure.seasons,
+      fired: tenure.fired,
+      isCurrent: tenure.isCurrent,
+      retired: tenure.retired,
+      trophyCount: tenure.trophies.length,
+      promotions,
+      bestPosition,
+      merit: tenure.seasons * rules.coachSeasonScore
+        + tenure.trophies.length * rules.coachTrophyBonus
+        + promotions * rules.coachPromotionBonus
+        + topFinishes * rules.coachTopFinishBonus,
+      titles: [],
+    });
+  }
+
+  candidates.sort((a, b) =>
+    b.merit - a.merit
+    || b.trophyCount - a.trophyCount
+    || b.seasons - a.seasons
+    || b.fromSeason - a.fromSeason);
+  const seats = candidates.slice(0, rules.coachSeats);
+  assignCoachTitles(seats);
+  return seats;
+}
+
+/** 教练称号：功勋教头给榜首，冠军教头与带队升班各给一人，每人最多两个。 */
+function assignCoachTitles(seats: ClubMeritCoach[]): void {
+  const rules = CLUB_MERIT_RULES;
+  const titles = new Map<string, ClubMeritTitleKind[]>();
+  const room = (coachId: string) => (titles.get(coachId)?.length ?? 0) < rules.maxTitlesEach;
+  const award = (coachId: string, kind: ClubMeritTitleKind) => {
+    const list = titles.get(coachId) ?? [];
+    if (list.length >= rules.maxTitlesEach || list.includes(kind)) return;
+    list.push(kind);
+    titles.set(coachId, list);
+  };
+
+  if (seats[0]) award(seats[0].coachId, 'merit_coach');
+  const titleCoach = seats.find(coach => coach.trophyCount > 0 && room(coach.coachId));
+  if (titleCoach) award(titleCoach.coachId, 'title_coach');
+  const promoter = seats.find(coach => coach.promotions > 0 && room(coach.coachId));
+  if (promoter) award(promoter.coachId, 'promoter');
+
+  for (const coach of seats) coach.titles = titles.get(coach.coachId) ?? [];
 }

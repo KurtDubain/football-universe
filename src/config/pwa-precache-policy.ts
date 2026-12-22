@@ -6,10 +6,13 @@ const deferredPageChunk = /^assets\/(?:AdvancedSearch|Calendar|Chronicle|CoachDe
 // on a page that only turns at a season boundary or a cup final.
 const deferredCeremonyChunk = /^assets\/Ceremony[A-Za-z]*-[^/]+\.(?:js|css)$/;
 
-// club-honors is imported only by PlayerDetail and TeamDetail, and both of those
-// route chunks are deferred above — so a precached club-honors chunk cannot be
-// used until one of them has already been fetched over the network.
-const deferredSharedChunk = /^assets\/club-honors-[^/]+\.js$/;
+// club-honors is imported only by PlayerDetail and TeamDetail, and ClubTrophyChip
+// only by PlayerDetail and CoachDetail. All three of those route chunks are
+// deferred above, so a precached copy of either shared chunk cannot be used until
+// one of them has already been fetched over the network. ClubTrophyChip only
+// became its own chunk when the club hall of fame stopped rendering trophy chips
+// and left InfoHint — which still has non-deferred importers — on its own.
+const deferredSharedChunk = /^assets\/(?:club-honors|ClubTrophyChip)-[^/]+\.js$/;
 
 export function shouldPrecacheUrl(url: string): boolean {
   return !deferredPageChunk.test(url) && !deferredCeremonyChunk.test(url) && !deferredSharedChunk.test(url);

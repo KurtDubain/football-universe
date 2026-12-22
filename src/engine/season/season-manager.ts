@@ -48,7 +48,7 @@ import { handleSeasonEnd } from './season-end';
 import { autoResolveRemaining } from '../transfers/transfer-window-actions';
 import { syncPlayerStatsTeamIds } from '../players/stats';
 import { generateRumors, shouldGenerateRumors } from '../transfers/rumor-generator';
-import { enforceStorageLimits } from './storage-limits';
+import { enforceStorageLimits, MEMORABLE_CAP } from './storage-limits';
 import { buildTeamCoachMap } from '../coaches/coach-lookup';
 import {
   cloneSquadsForMutation,
@@ -358,7 +358,6 @@ export interface SeasonBuff {
   effects: { field: import('../events').TeamNumericField; delta: number }[];
 }
 
-const MEMORABLE_CAP = 30;
 function appendMemorableMatches(
   prev: import('../../types/memorable').MemorableMatchEntry[] | undefined,
   newOnes: import('../../types/memorable').MemorableMatchEntry[],

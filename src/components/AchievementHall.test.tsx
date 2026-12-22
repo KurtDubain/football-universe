@@ -96,4 +96,25 @@ describe('AchievementHall', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     expect(container.querySelectorAll('[data-testid="achievement-card"]')).toHaveLength(8);
   });
+
+  it('counts presented items, not raw achievement records', () => {
+    // 三条原始记录同季同成就 → 聚合成一个成就组，展示项只有 1 项。
+    const achievements = ['a', 'b', 'c'].map(id => achievement('first_relegation', id));
+    renderHall(achievements);
+
+    expect(container.textContent).toContain('1 项成就与成就组');
+    expect(container.textContent).not.toContain('3项历史记录');
+  });
+
+  it('reports the header count and the view-all remainder in one unit', () => {
+    const achievements = Array.from({ length: 8 }, (_, index) => (
+      achievement(`unique_${index}`, `team-${index}`, index + 1)
+    ));
+    renderHall(achievements);
+
+    expect(container.textContent).toContain('8 项成就与成就组');
+    const toggle = container.querySelector<HTMLButtonElement>('[data-testid="toggle-all-achievements"]')!;
+    expect(toggle.textContent).toContain('还有2项');
+    expect(toggle.getAttribute('aria-label')).toBe('查看全部8项成就与成就组');
+  });
 });

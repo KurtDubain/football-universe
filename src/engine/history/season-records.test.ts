@@ -183,6 +183,27 @@ describe('describeHolders', () => {
     expect(describeHolders(result)).toBe('Alpha 等 2 队');
   });
 
+  it('counts distinct teams, not team-season records', () => {
+    const rows = [
+      row({ teamId: 'A', teamName: 'Alpha', seasonNumber: 2, leagueWon: 19 }),
+      row({ teamId: 'A', teamName: 'Alpha', seasonNumber: 5, leagueWon: 19 }),
+      row({ teamId: 'B', teamName: 'Bravo', seasonNumber: 3, leagueWon: 19 }),
+    ];
+    const result = bestRate(rows, r => r.leagueWon, 'max')!;
+    expect(result.holders).toHaveLength(3);
+    expect(describeHolders(result)).toBe('Alpha 等 2 队');
+  });
+
+  it('never says 等 N 队 when one team holds the record in several seasons', () => {
+    const rows = [
+      row({ teamId: 'A', teamName: 'Alpha', seasonNumber: 2, leagueWon: 19 }),
+      row({ teamId: 'A', teamName: 'Alpha', seasonNumber: 5, leagueWon: 19 }),
+    ];
+    const result = bestRate(rows, r => r.leagueWon, 'max')!;
+    expect(result.tied).toBe(true);
+    expect(describeHolders(result)).toBe('Alpha（2 季）');
+  });
+
   it('renders a dash for a missing record', () => {
     expect(describeHolders(null)).toBe('—');
   });

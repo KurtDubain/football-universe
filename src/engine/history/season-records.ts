@@ -146,5 +146,10 @@ export function describeHolders(result: RecordResult | null): string {
   if (!result || result.holders.length === 0) return '—';
   const first = result.holders[0];
   if (!result.tied) return first.teamName;
-  return `${first.teamName} 等 ${result.holders.length} 队`;
+  // holders 是「队 + 季」记录：同一支球队两个赛季都拿过同一纪录时，
+  // 按记录数说「等 2 队」是错的，按去重后的球队数说。
+  const teamCount = new Set(result.holders.map(holder => holder.teamId)).size;
+  return teamCount > 1
+    ? `${first.teamName} 等 ${teamCount} 队`
+    : `${first.teamName}（${result.holders.length} 季）`;
 }

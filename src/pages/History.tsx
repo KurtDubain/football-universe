@@ -988,6 +988,8 @@ function RateRecordDetail({
 }) {
   if (!result || result.holders.length === 0) return null;
   const [first, ...rest] = result.holders;
+  // holders 是「队 + 季」记录：同一支球队两个赛季都拿过同一纪录时，按记录数说「N 队并列」是错的。
+  const teamCount = new Set(result.holders.map(holder => holder.teamId)).size;
   return (
     <div className="bg-[var(--surface-panel)] rounded-lg border border-slate-700 p-3 flex items-start gap-3">
       <span className="text-xl shrink-0">{emoji}</span>
@@ -996,7 +998,7 @@ function RateRecordDetail({
           <span>{title}</span>
           {result.tied && (
             <span className="px-1 py-px rounded bg-amber-900/40 text-amber-300 text-[9px]">
-              {result.holders.length} 队并列
+              {teamCount > 1 ? `${teamCount} 队并列` : `同一队 ${result.holders.length} 季`}
             </span>
           )}
         </div>

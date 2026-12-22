@@ -1,10 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { initializeGameWorld } from '../season/season-manager';
+import { initializeGameWorld, type GameWorld } from '../season/season-manager';
 import { emptyPlayerStat } from '../players/stats';
 import type { PlayerCareerTotals } from '../players/career-totals';
-import type { PlayerSeasonStatsHistoryEntry } from '../../types/player';
+import type { PlayerPosition, PlayerSeasonStatsHistoryEntry } from '../../types/player';
 import type { CoachBase, CoachState } from '../../types/coach';
-import { clubCoachTenures, clubLegendPlayers, playerClubStints } from './club-honors';
+import type { SeasonRecord } from '../../types/team';
+import {
+  CLUB_MERIT_RULES,
+  clubCoachTenures,
+  clubLegendPlayers,
+  clubMeritCoaches,
+  clubMeritPlayers,
+  playerClubStints,
+} from './club-honors';
 
 function historyRow(
   season: number,
@@ -319,5 +327,335 @@ describe('clubLegendPlayers', () => {
     const lastClub = legends.find(legend => legend.uuid === 'legend-last-club');
     expect(lastClub?.knownVia).toBe('lastClub');
     expect(lastClub?.trophies).toHaveLength(0);
+  });
+});
+
+/** 只留下推导要读的字段，让每个用例都从一个干净的世界开始。 */
+function emptyHallWorld(seed = 20260713): { world: GameWorld; clubA: string; clubB: string } {
+  const world = initializeGameWorld(seed);
+  const [clubA, clubB] = Object.keys(world.teamBases);
+  world.seasonState.seasonNumber = 20;
+  world.squads = {};
+  world.playerStats = {};
+  world.playerStatSegments = {};
+  world.playerStatsHistory = {};
+  world.retirementHistory = [];
+  world.teamTrophies = {};
+  world.teamSeasonRecords = {};
+  world.playerAwardsHistory = [];
+  world.transferHistory = [];
+  return { world, clubA, clubB };
+}
+
+interface MeritSeason {
+  season: number;
+  appearances: number;
+  goals?: number;
+  seasonScore: number;
+}
+
+/** 往世界里放一名已退役、逐季明细齐全的本队球员。 */
+function retiredMeritPlayer(
+  world: GameWorld,
+  teamId: string,
+  uuid: string,
+  name: string,
+  rows: MeritSeason[],
+  options: { position?: PlayerPosition; peakRating?: number } = {},
+): void {
+  const seasons = rows.map(row => row.season);
+  world.playerStatsHistory[uuid] = rows.map(row => historyRow(row.season, teamId, {
+    appearances: row.appearances,
+    goals: row.goals ?? 0,
+    seasonScore: row.seasonScore,
+  }));
+  world.retirementHistory.push({
+    uuid,
+    name,
+    teamId,
+    teamName: world.teamBases[teamId].name,
+    position: options.position ?? 'FW',
+    peakRating: options.peakRating ?? 80,
+    age: 36,
+    // 退役季就落在最后一个效力季上，避免推导凭空多出一年。
+    seasonRetired: Math.max(...seasons),
+    careerGoals: rows.reduce((sum, row) => sum + (row.goals ?? 0), 0),
+    careerSummary: {
+      awards: [],
+      totals: careerTotals,
+      teams: [{ teamId, teamName: world.teamBases[teamId].name, seasons }],
+    },
+  });
+}
+
+function seasonRecord(
+  seasonNumber: number,
+  coachId: string,
+  overrides: Partial<SeasonRecord> = {},
+): SeasonRecord {
+  return {
+    seasonNumber,
+    leagueLevel: 1,
+    leaguePosition: 5,
+    leaguePlayed: 38,
+    leagueWon: 18,
+    leagueDrawn: 8,
+    leagueLost: 12,
+    leagueGF: 60,
+    leagueGA: 40,
+    leaguePoints: 62,
+    coachId,
+    promoted: false,
+    relegated: false,
+    ...overrides,
+  };
+}
+
+describe('clubMeritPlayers', () => {
+  it('按本队贡献分排序，无冠核心压过只靠奖杯的冠军成员', () => {
+    const { world, clubA } = emptyHallWorld();
+    world.teamTrophies[clubA] = [
+      { type: 'league1', seasonNumber: 1 },
+      { type: 'league1', seasonNumber: 2 },
+      { type: 'league1', seasonNumber: 3 },
+    ];
+    // 随队三冠，但只有 60 场、评分平平。
+    retiredMeritPlayer(world, clubA, 'champion', '冠军替补', [
+      { season: 1, appearances: 20, seasonScore: 55 },
+      { season: 2, appearances: 20, seasonScore: 55 },
+      { season: 3, appearances: 20, seasonScore: 55 },
+    ]);
+    // 一座奖杯都没有，但踢得久、踢得好。
+    retiredMeritPlayer(world, clubA, 'core', '无冠核心', [
+      { season: 4, appearances: 30, seasonScore: 80 },
+      { season: 5, appearances: 30, seasonScore: 80 },
+      { season: 6, appearances: 30, seasonScore: 80 },
+      { season: 7, appearances: 30, seasonScore: 80 },
+      { season: 8, appearances: 30, seasonScore: 80 },
+      { season: 9, appearances: 30, seasonScore: 80 },
+    ]);
+
+    const seats = clubMeritPlayers(world, clubA);
+
+    expect(seats.map(player => player.uuid)).toEqual(['core', 'champion']);
+    expect(seats[0].trophyCount).toBe(0);
+    expect(seats[0].merit).toBe(180 * 80);
+    expect(seats[1].merit).toBe(60 * 55 + 3 * CLUB_MERIT_RULES.trophyBonus);
+  });
+
+  it('席位封顶，只待一季的过客和出场不够的人都不进候选', () => {
+    const { world, clubA } = emptyHallWorld();
+    retiredMeritPlayer(world, clubA, 'one-season', '一季过客', [
+      { season: 1, appearances: 38, seasonScore: 99 },
+    ]);
+    retiredMeritPlayer(world, clubA, 'bench', '替补', [
+      { season: 1, appearances: 15, seasonScore: 70 },
+      { season: 2, appearances: 15, seasonScore: 70 },
+      { season: 3, appearances: 15, seasonScore: 70 },
+    ]);
+    for (let index = 0; index < CLUB_MERIT_RULES.playerSeats + 2; index += 1) {
+      retiredMeritPlayer(world, clubA, `regular-${index}`, `主力${index}`, [
+        { season: 1, appearances: 30, seasonScore: 60 + index },
+        { season: 2, appearances: 30, seasonScore: 60 + index },
+        { season: 3, appearances: 30, seasonScore: 60 + index },
+      ]);
+    }
+
+    const seats = clubMeritPlayers(world, clubA);
+
+    expect(seats).toHaveLength(CLUB_MERIT_RULES.playerSeats);
+    expect(seats.map(player => player.uuid)).not.toContain('one-season');
+    expect(seats.map(player => player.uuid)).not.toContain('bench');
+    expect(seats[0].uuid).toBe(`regular-${CLUB_MERIT_RULES.playerSeats + 1}`);
+  });
+
+  it('贡献分只累计已结束的赛季，本季数据不进评分', () => {
+    const { world, clubA } = emptyHallWorld();
+    retiredMeritPlayer(world, clubA, 'history', '名宿', [
+      { season: 1, appearances: 20, seasonScore: 70 },
+      { season: 2, appearances: 20, seasonScore: 70 },
+      { season: 3, appearances: 20, seasonScore: 70 },
+    ]);
+    // 现役球员：本季 30 场还没有冻结的赛季评分。
+    const live = { uuid: 'live', name: '现役', position: 'MF' as PlayerPosition, peakRating: 84 };
+    world.squads[clubA] = [{ ...live, teamId: clubA } as never];
+    world.playerStats[live.uuid] = {
+      ...emptyPlayerStat(live.uuid, clubA),
+      appearances: 30,
+      goals: 12,
+      minutesPlayed: 2600,
+    };
+    world.playerStatsHistory[live.uuid] = [
+      historyRow(1, clubA, { appearances: 20, seasonScore: 70 }),
+      historyRow(2, clubA, { appearances: 20, seasonScore: 70 }),
+      historyRow(3, clubA, { appearances: 20, seasonScore: 70 }),
+    ];
+
+    const seats = clubMeritPlayers(world, clubA);
+    const seat = seats.find(player => player.uuid === 'live')!;
+
+    expect(seat.appearances).toBe(90);
+    expect(seat.merit).toBe(60 * 70);
+    expect(seat.clubRating).toBe(70);
+  });
+
+  it('无冠球队的榜首叫无冕核心，有冠球队按榜首自己的奖杯数叫王朝核心或队史第一人', () => {
+    const { world, clubA, clubB } = emptyHallWorld();
+    retiredMeritPlayer(world, clubA, 'a-core', '无冠大腿', [
+      { season: 1, appearances: 30, seasonScore: 80 },
+      { season: 2, appearances: 30, seasonScore: 80 },
+      { season: 3, appearances: 30, seasonScore: 80 },
+    ]);
+    world.teamTrophies[clubB] = [
+      { type: 'league1', seasonNumber: 1 },
+      { type: 'league1', seasonNumber: 2 },
+      { type: 'league1', seasonNumber: 3 },
+    ];
+    retiredMeritPlayer(world, clubB, 'b-dynasty', '王朝大腿', [
+      { season: 1, appearances: 30, seasonScore: 80 },
+      { season: 2, appearances: 30, seasonScore: 80 },
+      { season: 3, appearances: 30, seasonScore: 80 },
+    ]);
+    retiredMeritPlayer(world, clubB, 'b-one', '只拿一冠', [
+      { season: 4, appearances: 20, seasonScore: 60 },
+      { season: 5, appearances: 20, seasonScore: 60 },
+      { season: 6, appearances: 20, seasonScore: 60 },
+    ]);
+
+    expect(clubMeritPlayers(world, clubA)[0].titles).toEqual(['uncrowned_core']);
+    expect(clubMeritPlayers(world, clubB)[0].titles).toEqual(['dynasty_core']);
+
+    // 榜首自己只有一冠时退回「队史第一人」。
+    world.playerStatsHistory['b-dynasty'] = [
+      historyRow(4, clubB, { appearances: 20, seasonScore: 60 }),
+      historyRow(5, clubB, { appearances: 20, seasonScore: 60 }),
+      historyRow(6, clubB, { appearances: 20, seasonScore: 60 }),
+    ];
+    world.retirementHistory.find(player => player.uuid === 'b-dynasty')!.careerSummary!.teams = [
+      { teamId: clubB, teamName: world.teamBases[clubB].name, seasons: [4, 5, 6] },
+    ];
+    world.teamTrophies[clubB] = [{ type: 'league1', seasonNumber: 4 }];
+    const reseated = clubMeritPlayers(world, clubB);
+    expect(reseated[0].uuid).toBe('b-one');
+    expect(reseated[0].titles).toEqual(['all_time_best']);
+  });
+
+  it('出场王与射手王按整个候选池算，每人最多挂两个称号', () => {
+    const { world, clubA } = emptyHallWorld();
+    retiredMeritPlayer(world, clubA, 'ironman', '铁人', [
+      { season: 1, appearances: 38, goals: 1, seasonScore: 60 },
+      { season: 2, appearances: 38, goals: 1, seasonScore: 60 },
+      { season: 3, appearances: 38, goals: 1, seasonScore: 60 },
+      { season: 4, appearances: 38, goals: 1, seasonScore: 60 },
+    ]);
+    retiredMeritPlayer(world, clubA, 'striker', '射手', [
+      { season: 1, appearances: 30, goals: 20, seasonScore: 78 },
+      { season: 2, appearances: 30, goals: 20, seasonScore: 78 },
+      { season: 3, appearances: 30, goals: 20, seasonScore: 78 },
+    ]);
+
+    const seats = clubMeritPlayers(world, clubA);
+    const ironman = seats.find(player => player.uuid === 'ironman')!;
+    const striker = seats.find(player => player.uuid === 'striker')!;
+
+    expect(striker.titles).toContain('goal_king');
+    expect(ironman.titles).toContain('appearance_king');
+    for (const player of seats) {
+      expect(player.titles.length).toBeLessThanOrEqual(CLUB_MERIT_RULES.maxTitlesEach);
+      expect(new Set(player.titles).size).toBe(player.titles.length);
+    }
+    // 每种称号全队只给一个人。
+    const kinds = seats.flatMap(player => player.titles);
+    expect(new Set(kinds).size).toBe(kinds.length);
+  });
+});
+
+describe('clubMeritCoaches', () => {
+  it('同一教练的多段执教合并成一行，奖杯只做加成', () => {
+    const { world, clubA } = emptyHallWorld();
+    world.coachBases = { 'c-1': coachBase('c-1', '老帅', 70), 'c-2': coachBase('c-2', '杯赛教练', 88) };
+    world.coachStates = { 'c-1': coachState('c-1', null, true), 'c-2': coachState('c-2', null) };
+    world.coachTrophies = { 'c-1': [], 'c-2': [{ type: 'league_cup', seasonNumber: 9 }] };
+    world.coachCareers = {
+      'c-1': [
+        { teamId: clubA, teamName: 'A', fromSeason: 1, toSeason: 2, fired: false, trophies: [] },
+        { teamId: clubA, teamName: 'A', fromSeason: 5, toSeason: 8, fired: false, trophies: [] },
+      ],
+      'c-2': [{ teamId: clubA, teamName: 'A', fromSeason: 9, toSeason: 9, fired: false, trophies: [{ type: 'league_cup', seasonNumber: 9 }] }],
+    };
+    world.teamSeasonRecords[clubA] = [
+      seasonRecord(1, 'c-1', { leaguePosition: 3 }),
+      seasonRecord(2, 'c-1', { leaguePosition: 3 }),
+      seasonRecord(5, 'c-1', { leaguePosition: 4 }),
+      seasonRecord(6, 'c-1', { leaguePosition: 2, promoted: true }),
+      seasonRecord(9, 'c-2', { leaguePosition: 8 }),
+    ];
+
+    const seats = clubMeritCoaches(world, clubA);
+
+    expect(seats).toHaveLength(2);
+    expect(seats[0].coachId).toBe('c-1');
+    expect(seats[0].seasons).toBe(6);
+    expect(seats[0].fromSeason).toBe(1);
+    expect(seats[0].toSeason).toBe(8);
+    expect(seats[0].promotions).toBe(1);
+    expect(seats[0].bestPosition).toBe(2);
+    expect(seats[0].titles).toContain('promoter');
+    // 一座杯赛奖杯换不来六个赛季的执教。
+    expect(seats[1].coachId).toBe('c-2');
+    expect(seats[1].merit).toBe(1 * CLUB_MERIT_RULES.coachSeasonScore + CLUB_MERIT_RULES.coachTrophyBonus);
+  });
+
+  it('席位封顶，只待一季又没拿奖的教练不进候选', () => {
+    const { world, clubA } = emptyHallWorld();
+    world.coachBases = {};
+    world.coachStates = {};
+    world.coachTrophies = {};
+    world.coachCareers = {
+      'c-short': [{ teamId: clubA, teamName: 'A', fromSeason: 1, toSeason: 1, fired: true, trophies: [] }],
+    };
+    for (let index = 0; index < CLUB_MERIT_RULES.coachSeats + 2; index += 1) {
+      const id = `c-${index}`;
+      world.coachBases[id] = coachBase(id, `教练${index}`, 70);
+      world.coachStates[id] = coachState(id, null);
+      world.coachCareers[id] = [{
+        teamId: clubA,
+        teamName: 'A',
+        fromSeason: 2 + index * 3,
+        toSeason: 4 + index * 3,
+        fired: false,
+        trophies: [],
+      }];
+    }
+
+    const seats = clubMeritCoaches(world, clubA);
+
+    expect(seats).toHaveLength(CLUB_MERIT_RULES.coachSeats);
+    expect(seats.map(coach => coach.coachId)).not.toContain('c-short');
+    expect(seats[0].titles).toContain('merit_coach');
+  });
+
+  it('夺冠季的名次分不重复给，奖杯已经算过', () => {
+    const { world, clubA } = emptyHallWorld();
+    world.coachBases = { 'c-1': coachBase('c-1', '冠军教练', 80) };
+    world.coachStates = { 'c-1': coachState('c-1', null) };
+    world.coachTrophies = { 'c-1': [{ type: 'league1', seasonNumber: 1 }] };
+    world.coachCareers = {
+      'c-1': [{ teamId: clubA, teamName: 'A', fromSeason: 1, toSeason: 2, fired: false, trophies: [{ type: 'league1', seasonNumber: 1 }] }],
+    };
+    world.teamTrophies[clubA] = [{ type: 'league1', seasonNumber: 1 }];
+    world.teamSeasonRecords[clubA] = [
+      seasonRecord(1, 'c-1', { leaguePosition: 1 }),
+      seasonRecord(2, 'c-1', { leaguePosition: 2 }),
+    ];
+
+    const [seat] = clubMeritCoaches(world, clubA);
+
+    expect(seat.merit).toBe(
+      2 * CLUB_MERIT_RULES.coachSeasonScore
+      + CLUB_MERIT_RULES.coachTrophyBonus
+      + CLUB_MERIT_RULES.coachTopFinishBonus,
+    );
+    expect(seat.titles).toContain('title_coach');
   });
 });

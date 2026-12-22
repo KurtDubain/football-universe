@@ -113,7 +113,8 @@ export default function AchievementHall({ achievements, followedTeamIds, teamBas
     <section data-testid="achievement-hall" className="rounded-lg border border-slate-700 bg-[var(--surface-panel)] p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">成就殿堂</h3>
-        <span className="text-[10px] text-slate-600">{achievements.length}项历史记录</span>
+        {/* 与「查看全部 · 还有 N 项」同一个单位（聚合后的成就 + 成就组），否则两个数字无法对账。 */}
+        <span className="text-[10px] text-slate-600">{items.length} 项成就与成就组</span>
       </div>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         {visibleItems.map(item => item.kind === 'single' ? (

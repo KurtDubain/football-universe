@@ -62,6 +62,14 @@ export default defineConfig(({ mode }) => {
         codeSplitting: { includeDependenciesRecursively: false, groups: [{
           name: 'player-observation',
           test: /[\\/]engine[\\/]players[\\/](?:star-presence|player-honors|career-totals|career-score|player-stat-selectors|player-performance|player-boosts|tags)\.ts$/,
+        }, {
+          // coach-tags is read by the season-end graph and by the manager detail
+          // page. Left to the default splitter it becomes a third chunk, which
+          // costs a 97th precache entry (budget: 96) and adds its filename to
+          // the dependency maps the entry chunks carry. Both sides already load
+          // the format chunk, so the tags ride along in it instead.
+          name: 'format',
+          test: /[\\/](?:utils[\\/]format|engine[\\/]coaches[\\/]coach-tags)\.ts$/,
         }] },
       },
     },

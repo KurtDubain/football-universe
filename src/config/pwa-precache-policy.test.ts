@@ -17,4 +17,11 @@ describe('platform-independent precache policy', () => {
       .toEqual(['assets/teams-b.js']);
     expect(missingInitialPrecacheFiles(initial, initial)).toEqual([]);
   });
+
+  it('excludes shared chunks whose every importer is already a deferred route chunk', () => {
+    expect(shouldPrecacheUrl('assets/club-honors-abc123.js')).toBe(false);
+    expect(shouldPrecacheUrl('assets/ClubTrophyChip-abc123.js')).toBe(false);
+    // InfoHint still has non-deferred importers, so it has to stay precached.
+    expect(shouldPrecacheUrl('assets/InfoHint-abc123.js')).toBe(true);
+  });
 });

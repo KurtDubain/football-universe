@@ -14,6 +14,7 @@ import {
   type CoachSearchResult,
 } from '../engine/search/query-engine';
 import { formatMarketValue } from '../engine/economy/market-value';
+import { getCoachStyleLabel } from '../utils/format';
 import { SegmentedControl } from '../components/ui';
 import { useScrollEdges } from '../components/use-scroll-edges';
 
@@ -43,6 +44,11 @@ const positionOptions: { value: 'GK' | 'DF' | 'MF' | 'FW'; label: string }[] = [
   { value: 'MF', label: '中场' },
   { value: 'FW', label: '前锋' },
 ];
+/**
+ * 结果表与条件 chip 共用同一份中文位置名。此前只有筛选面板和 chip 走中文，
+ * 结果表直接渲染引擎枚举，读者在同一页里看到「后卫」和「DF」两种写法。
+ */
+const positionLabelOf = new Map<string, string>(positionOptions.map(option => [option.value, option.label]));
 
 export default function AdvancedSearch() {
   const world = useGameStore((s) => s.world);
@@ -70,7 +76,6 @@ export default function AdvancedSearch() {
   if (!world) return <div className="text-slate-400">正在加载...</div>;
 
   const tierLabelOf = new Map(tierOptions.map((option) => [option.value, option.label]));
-  const positionLabelOf = new Map(positionOptions.map((option) => [option.value, option.label]));
   const leagueLabelOf: Record<string, string> = { '1': '顶级', '2': '甲级', '3': '乙级' };
 
   const teamChips = (filter: TeamFilters): ConditionChip[] => {
@@ -505,7 +510,7 @@ function PlayerResults({ rows, world }: { rows: PlayerSearchResult[]; world: Non
                 {r.teamName}
               </Link>
             </td>
-            <td className="px-3 py-2 text-center text-slate-400 text-xs">{r.position}</td>
+            <td className="px-3 py-2 text-center text-slate-400 text-xs">{positionLabelOf.get(r.position) ?? r.position}</td>
             <td className="px-3 py-2 text-right font-bold text-slate-100">{r.rating}</td>
             <td className="px-3 py-2 text-right text-slate-400">{r.age}</td>
             <td className="px-3 py-2 text-right text-amber-400">{r.goals}</td>
@@ -543,7 +548,7 @@ function CoachResults({ rows }: { rows: CoachSearchResult[] }) {
                 {r.coachName}
               </Link>
             </td>
-            <td className="px-3 py-2 text-center text-slate-400 text-xs">{r.style}</td>
+            <td className="px-3 py-2 text-center text-slate-400 text-xs">{getCoachStyleLabel(r.style)}</td>
             <td className="px-3 py-2 text-right font-bold text-slate-100">{r.rating}</td>
             <td className="px-3 py-2 text-right text-amber-400">{r.trophies}</td>
             <td className="px-3 py-2 text-right text-slate-400">{r.teamsManaged}支</td>

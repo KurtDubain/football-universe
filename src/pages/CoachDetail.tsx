@@ -19,6 +19,7 @@ import NarrativeThread from '../components/NarrativeThread';
 import { EmptyState } from '../components/ui';
 import ClubTrophyChip from '../components/ClubTrophyChip';
 import { buildCoachNarrativeThread } from '../engine/observation/narrative-threads';
+import { describeCoachTagEffects } from '../engine/coaches/coach-tag-effects';
 
 export default function CoachDetail() {
   const { id } = useParams<{ id: string }>();
@@ -70,6 +71,9 @@ export default function CoachDetail() {
   const preferredFormation = derivePreferredFormation(base);
   const preferredApproach = derivePreferredApproach(base.style);
   const tacticalIdentity = TACTICAL_IDENTITY[preferredFormation];
+  // D11 — the personality tags he played with, read straight off the engine's
+  // shift tables so the copy can never drift from what the simulation does.
+  const tagEffects = describeCoachTagEffects(base);
 
   const styleColor: Record<string, string> = {
     attacking: 'text-red-400 bg-red-900/30',
@@ -171,6 +175,41 @@ export default function CoachDetail() {
           </div>
         </div>
       </div>
+
+      {tagEffects.tags.length > 0 && (
+        <section
+          data-testid="coach-tag-effects"
+          className="rounded-lg border border-slate-700/60 bg-[var(--surface-panel)] p-4"
+        >
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">性格标签</h3>
+          <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+            球员时代的性格会跟着他上教练席，只改变三类职业选择：合同到期续不续、夺冠后会不会走、60~72 岁的退役节奏。
+            评分、加成、风格匹配、战术与比赛模型都不读标签——带标签的教练和不带标签的教练水平完全一样。
+          </p>
+          <div className="mt-3 space-y-2">
+            {tagEffects.tags.map((effect, index) => (
+              <div key={`${effect.tag}:${index}`} className="rounded-md border border-slate-700/50 bg-slate-900/35 px-3 py-2">
+                <span className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs ${effect.color}`}>
+                  <span aria-hidden="true">{effect.icon}</span>
+                  {effect.label}
+                </span>
+                {effect.lines.length > 0 ? (
+                  <ul className="mt-1.5 space-y-0.5 text-[11px] leading-relaxed text-slate-300">
+                    {effect.lines.map(line => <li key={line}>{line}</li>)}
+                  </ul>
+                ) : (
+                  <p className="mt-1.5 text-[11px] text-slate-500">继承了这个标签，但在教练席上不产生效果。</p>
+                )}
+              </div>
+            ))}
+          </div>
+          {tagEffects.disabled && (
+            <p className="mt-3 text-[11px] text-amber-300">
+              平衡开关当前把标签位移关掉了，这些标签暂时不改变任何职业选择。
+            </p>
+          )}
+        </section>
+      )}
 
       <NarrativeThread thread={buildCoachNarrativeThread(world, id)} />
 

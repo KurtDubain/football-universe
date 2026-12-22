@@ -172,6 +172,16 @@ export const PRODUCTION_PERFORMANCE_BUDGETS = {
     // chunks are already deferred, so a precached copy cannot be used before
     // one of them has been fetched over the network — one entry back. Measured
     // precache bytes are 2,130,016 against the 2,150,000 cap.
+    //
+    // 96 stays 96 for v4.97.0, and the set moves once. The club hall of fame
+    // stopped rendering trophy chips, which left ClubTrophyChip imported only
+    // by PlayerDetail and CoachDetail while InfoHint still has non-deferred
+    // importers — so rolldown split ClubTrophyChip out of the InfoHint chunk
+    // and it would have become a 97th entry. It is excluded in
+    // pwa-precache-policy on the same reasoning as club-honors. The split also
+    // adds its filename to the dependency map every initial chunk carries:
+    // initial JS 517,395 -> 517,437 against the 517,500 cap, which leaves 63
+    // bytes. Measured precache bytes are 2,129,713.
     entries: 96,
     bytes: 2_150_000,
   },
