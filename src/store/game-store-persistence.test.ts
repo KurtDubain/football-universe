@@ -5,7 +5,7 @@ import { pastSeasonOpening } from '../engine/season/test-world';
 import { __flushCompressedStorageForTests, compressedStorage, replaceCompressedStorageItem } from './compressed-storage';
 import { useGameStore } from './game-store';
 import { exportCurrentSave, importCurrentSave } from './save-backup';
-import { SAVE_SCHEMA_VERSION, SAVE_STORAGE_KEY } from './save-schema';
+import { __resetSaveRecoveryForTests, SAVE_SCHEMA_VERSION, SAVE_STORAGE_KEY } from './save-schema';
 
 function makeCurrentSave(seed: number) {
   return {
@@ -26,6 +26,7 @@ beforeEach(() => {
   __flushCompressedStorageForTests();
   compressedStorage.removeItem(SAVE_STORAGE_KEY);
   localStorage.clear();
+  __resetSaveRecoveryForTests();
   useGameStore.setState({
     world: null,
     initialized: false,
@@ -145,5 +146,15 @@ describe('game store current-save persistence', () => {
       currentStreak: 2,
       bestStreak: 3,
     });
+  });
+
+  it('refuses to start a new game while an unreadable save is still on disk', async () => {
+    localStorage.setItem(SAVE_STORAGE_KEY, '{not-json');
+    await useGameStore.persist.rehydrate();
+
+    // 开新局的第一帧写入会覆盖那份读不出来的存档，所以必须先让用户处置。
+    await expect(useGameStore.getState().newGame(20260722)).rejects.toThrow('无法读取的存档');
+    expect(localStorage.getItem(SAVE_STORAGE_KEY)).toBe('{not-json');
+    expect(useGameStore.getState().initialized).toBe(false);
   });
 });

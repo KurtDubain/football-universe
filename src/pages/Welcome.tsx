@@ -9,7 +9,7 @@ import { IcpFiling, SegmentedControl } from '../components/ui';
 import { APP_VERSION } from '../version';
 import { defaultTeams } from '../config/teams';
 import { GAME_MODES, type GameMode } from '../types/game-mode';
-import { consumeSaveRecoveryMessage } from '../store/save-schema';
+import { discardQuarantinedSave, getSaveRecoveryDiagnostic } from '../store/save-schema';
 import {
   getObserverLensOptions,
   RECOMMENDED_EXPERIENCE_SEED,
@@ -40,7 +40,7 @@ export default function Welcome() {
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [recoveryMessage] = useState(consumeSaveRecoveryMessage);
+  const [recovery, setRecovery] = useState(getSaveRecoveryDiagnostic);
 
   const selectedLens = lensOptions.find(option => option.id === lens) ?? lensOptions[0];
   const selectedLensTeam = selectedLens.teamId
@@ -78,6 +78,24 @@ export default function Welcome() {
         ? `宇宙初始化失败：${error.message}`
         : '宇宙初始化失败，请重试或刷新应用。');
     }
+  }
+
+  function downloadRecovery() {
+    if (!recovery) return;
+    const blob = new Blob([recovery.payload], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'football-universe-unreadable-save.json';
+    link.click();
+    // 立刻 revoke 会让 Firefox / Safari 还没开始读就失去数据源。
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
+  function discardRecovery() {
+    if (!window.confirm('删除后这份存档无法恢复。确定已经下载备份了吗？')) return;
+    discardQuarantinedSave();
+    setRecovery(null);
   }
 
   return (
@@ -149,9 +167,27 @@ export default function Welcome() {
               ]}
             />
 
-            {recoveryMessage && (
-              <div role="alert" className="mt-4 rounded border border-amber-700 bg-amber-950/80 px-3 py-2 text-xs text-amber-100">
-                {recoveryMessage}
+            {recovery && (
+              <div role="alert" className="mt-4 space-y-2 rounded border border-amber-700 bg-amber-950/80 px-3 py-2 text-xs text-amber-100">
+                <p className="font-semibold">本机有一份读不出来的存档</p>
+                <p className="leading-5">{recovery.reason}</p>
+                <p className="leading-5">它原样留在这台浏览器里，没有被删除。先下载留底，再决定是否删除；不处理就无法开新局。</p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={downloadRecovery}
+                    className="min-h-11 rounded border border-emerald-500 bg-emerald-950/70 px-2.5 py-2 text-left text-xs font-semibold text-slate-100"
+                  >
+                    下载这份存档
+                  </button>
+                  <button
+                    type="button"
+                    onClick={discardRecovery}
+                    className="min-h-11 rounded border border-slate-700 bg-slate-900/70 px-2.5 py-2 text-left text-xs text-slate-400"
+                  >
+                    删除它，重新开始
+                  </button>
+                </div>
               </div>
             )}
 
@@ -263,7 +299,7 @@ export default function Welcome() {
                 type="button"
                 data-testid="start-observation"
                 onClick={() => void handleStart()}
-                disabled={starting}
+                disabled={starting || recovery !== null}
                 className="press-scale flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-5 text-sm font-bold text-white shadow-lg shadow-black/30 transition-colors hover:bg-emerald-500 disabled:cursor-not-allowed disabled:bg-slate-700"
               >
                 <Icon name={starting ? 'refresh' : 'play'} size={17} />

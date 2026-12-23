@@ -9,13 +9,13 @@ import { retainPlayerArchives } from '../engine/players/retirement-archive';
 import { __flushCompressedStorageForTests, compressedStorage } from './compressed-storage';
 import {
   __resetSaveRecoveryForTests,
-  consumeSaveRecoveryMessage,
   createCurrentSavePersistStorage,
   currentSaveStorage,
+  discardQuarantinedSave,
   getLatestSaveLoadPerformance,
-  getLatestSaveRecoveryDiagnostic,
-  getSaveRecoveryMessage,
+  getSaveRecoveryDiagnostic,
   parseCurrentSave,
+  readLegacySaveRecoveryDiagnostic,
   SAVE_DIAGNOSTIC_KEY,
   SAVE_SCHEMA_VERSION,
   SAVE_STORAGE_KEY,
@@ -200,7 +200,7 @@ describe('current schema hydration boundary', () => {
     expect(useTestStore.getState().world).toMatchObject({
       seasonState: { seasonNumber: 7 },
     });
-    expect(getSaveRecoveryMessage()).toBeNull();
+    expect(getSaveRecoveryDiagnostic()).toBeNull();
   });
 
   it('accepts current-version saves created before optional defensive fields existed', () => {
@@ -230,7 +230,7 @@ describe('current schema hydration boundary', () => {
     compressedStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(save));
     __flushCompressedStorageForTests();
     expect(currentSaveStorage.getItem(SAVE_STORAGE_KEY)).not.toBeNull();
-    expect(getSaveRecoveryMessage()).toBeNull();
+    expect(getSaveRecoveryDiagnostic()).toBeNull();
   });
 
   it('loads a save written before club doctrine existed and round-trips one that has it', () => {
@@ -243,7 +243,7 @@ describe('current schema hydration boundary', () => {
     __flushCompressedStorageForTests();
     const loadedLegacy = currentSaveStorage.getItem(SAVE_STORAGE_KEY);
     expect(loadedLegacy).not.toBeNull();
-    expect(getSaveRecoveryMessage()).toBeNull();
+    expect(getSaveRecoveryDiagnostic()).toBeNull();
     expect(parseCurrentSave(loadedLegacy as string).state.world.clubDoctrines).toBeUndefined();
 
     __flushCompressedStorageForTests();
@@ -258,7 +258,7 @@ describe('current schema hydration boundary', () => {
     __flushCompressedStorageForTests();
     const loaded = currentSaveStorage.getItem(SAVE_STORAGE_KEY);
     expect(loaded).not.toBeNull();
-    expect(getSaveRecoveryMessage()).toBeNull();
+    expect(getSaveRecoveryDiagnostic()).toBeNull();
     const world = parseCurrentSave(loaded as string).state.world;
     expect(world.clubDoctrines?.[teamId]?.academy).toBe(0.8);
     expect(world.clubDoctrines?.[teamId]?.patience).toBe(0.7);
@@ -275,7 +275,7 @@ describe('current schema hydration boundary', () => {
     __flushCompressedStorageForTests();
     const loadedLegacy = currentSaveStorage.getItem(SAVE_STORAGE_KEY);
     expect(loadedLegacy).not.toBeNull();
-    expect(getSaveRecoveryMessage()).toBeNull();
+    expect(getSaveRecoveryDiagnostic()).toBeNull();
     expect(parseCurrentSave(loadedLegacy as string).state.world.academyLevels).toBeUndefined();
 
     __flushCompressedStorageForTests();
@@ -290,7 +290,7 @@ describe('current schema hydration boundary', () => {
     __flushCompressedStorageForTests();
     const loaded = currentSaveStorage.getItem(SAVE_STORAGE_KEY);
     expect(loaded).not.toBeNull();
-    expect(getSaveRecoveryMessage()).toBeNull();
+    expect(getSaveRecoveryDiagnostic()).toBeNull();
     const world = parseCurrentSave(loaded as string).state.world;
     expect(world.academyLevels?.[teamId]?.level).toBe(71.5);
     expect(world.academyLevels?.[teamId]?.investmentStreak).toBe(12);
@@ -346,7 +346,7 @@ describe('current schema hydration boundary', () => {
     __flushCompressedStorageForTests();
 
     expect(currentSaveStorage.getItem(SAVE_STORAGE_KEY)).not.toBeNull();
-    expect(getSaveRecoveryMessage()).toBeNull();
+    expect(getSaveRecoveryDiagnostic()).toBeNull();
   });
 
   it.each([
@@ -517,15 +517,69 @@ describe('current schema hydration boundary', () => {
       }];
       return JSON.stringify(save);
     })()],
-  ])('quarantines %s, clears the active key, and exposes a recovery notice', (_label, payload) => {
+  ])('reports %s without deleting it or writing a diagnostic copy', (_label, payload) => {
     localStorage.setItem(SAVE_STORAGE_KEY, payload);
 
+    // 读取失败，但数据必须原样留下：旧实现先删活动键、再把整份未压缩原文写进
+    // 诊断键，十几 MB 的存档必然触发配额错误并被吞掉，结果什么都不剩。
     expect(currentSaveStorage.getItem(SAVE_STORAGE_KEY)).toBeNull();
+    expect(localStorage.getItem(SAVE_STORAGE_KEY)).toBe(payload);
+    expect(localStorage.getItem(SAVE_DIAGNOSTIC_KEY)).toBeNull();
+    expect(getSaveRecoveryDiagnostic()?.payload).toBe(payload);
+  });
+
+  it('discards a reported save only when the user asks, and drops the pending write queue', () => {
+    localStorage.setItem(SAVE_STORAGE_KEY, '{not-json');
+    expect(currentSaveStorage.getItem(SAVE_STORAGE_KEY)).toBeNull();
+    expect(getSaveRecoveryDiagnostic()).not.toBeNull();
+
+    discardQuarantinedSave();
+
     expect(localStorage.getItem(SAVE_STORAGE_KEY)).toBeNull();
-    expect(localStorage.getItem(SAVE_DIAGNOSTIC_KEY)).not.toBeNull();
-    expect(getLatestSaveRecoveryDiagnostic()?.payload).toBe(payload);
-    expect(getSaveRecoveryMessage()).toContain('已隔离并返回新游戏');
-    expect(consumeSaveRecoveryMessage()).toContain('已隔离并返回新游戏');
-    expect(consumeSaveRecoveryMessage()).toBeNull();
+    expect(getSaveRecoveryDiagnostic()).toBeNull();
+  });
+
+  it('clears a queued write so a later flush cannot resurrect a discarded save', () => {
+    compressedStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(makeSave()));
+    // 写入还在 250ms 防抖队列里，磁盘上什么都没有。
+    expect(localStorage.getItem(SAVE_STORAGE_KEY)).toBeNull();
+
+    discardQuarantinedSave();
+    __flushCompressedStorageForTests();
+
+    expect(localStorage.getItem(SAVE_STORAGE_KEY)).toBeNull();
+  });
+
+  it('refuses every write while a reported save is still waiting for the user', () => {
+    localStorage.setItem(SAVE_STORAGE_KEY, '{not-json');
+    const storage = createCurrentSavePersistStorage<{ world: unknown }>();
+    expect(storage.getItem(SAVE_STORAGE_KEY)).toBeNull();
+
+    // Zustand 在每次 set() 后都会调 setItem；覆盖活动键等于把唯一一份证据删掉。
+    storage.setItem(SAVE_STORAGE_KEY, { state: { world: null }, version: SAVE_SCHEMA_VERSION });
+    __flushCompressedStorageForTests();
+    expect(localStorage.getItem(SAVE_STORAGE_KEY)).toBe('{not-json');
+
+    // 用户明确删除之后才恢复写入。
+    discardQuarantinedSave();
+    storage.setItem(SAVE_STORAGE_KEY, { state: { world: null }, version: SAVE_SCHEMA_VERSION });
+    __flushCompressedStorageForTests();
+    expect(localStorage.getItem(SAVE_STORAGE_KEY)).not.toBeNull();
+  });
+
+  it('still surfaces a legacy diagnostic copy written by an older build', () => {
+    const payload = JSON.stringify(makeSave());
+    localStorage.setItem(SAVE_DIAGNOSTIC_KEY, JSON.stringify({
+      recoveredAt: '2026-12-01T00:00:00.000Z',
+      reason: `仅支持当前版本存档（需要 v${SAVE_SCHEMA_VERSION}）`,
+      payload,
+    }));
+
+    expect(readLegacySaveRecoveryDiagnostic()?.payload).toBe(payload);
+    expect(getSaveRecoveryDiagnostic()?.reason).toContain('仅支持当前版本存档');
+
+    discardQuarantinedSave();
+
+    expect(readLegacySaveRecoveryDiagnostic()).toBeNull();
   });
 });

@@ -55,8 +55,18 @@ export const PRODUCTION_PERFORMANCE_BUDGETS = {
     // unchanged at 194,319 raw. The gzip readings move by a byte or two with the
     // embedded commit id (initial 175,399 → ~175,600, entry ~61.3 KB), so the
     // gzip cap still clears by roughly 400 bytes.
-    bytes: 517_500,
-    gzipBytes: 176_000,
+    //
+    // 517,500 → 520,000 raw and 176,000 → 177,000 gzip, raised with v4.99.1.
+    // The unreadable-save round sits in the initial graph with no lazy boundary
+    // behind it: save-schema keeps the diagnostic read and the write gate
+    // (initial through game-store) and the welcome page carries the recovery
+    // panel (initial through App). Measured on the audit build at v4.99.1:
+    // initial JS 519,095 raw / 176,174 gzipped, so the caps clear by 905 and
+    // 826 bytes; entry JS stays at 195,650 / 61,838 and the precache set at 96
+    // entries. The caps are sized to also carry the v4.99.2 confirm round that
+    // follows, so the budget is not moved twice.
+    bytes: 520_000,
+    gzipBytes: 177_000,
   },
   css: {
     // 190 KiB → 191.4 KiB for v4.69.0. The ceremony pages ship their own

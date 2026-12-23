@@ -18,7 +18,7 @@ import {
   queueCompressedJSONValue,
   type CompressedStorageReadPerformance,
 } from './compressed-storage';
-import { SAVE_DIAGNOSTIC_KEY, SAVE_SCHEMA_VERSION } from './save-constants';
+import { SAVE_DIAGNOSTIC_KEY, SAVE_SCHEMA_VERSION, SAVE_STORAGE_KEY } from './save-constants';
 
 export { SAVE_DIAGNOSTIC_KEY, SAVE_SCHEMA_VERSION, SAVE_STORAGE_KEY } from './save-constants';
 
@@ -96,7 +96,6 @@ export interface SaveLoadPerformance {
 }
 
 let latestRecovery: SaveRecoveryDiagnostic | null = null;
-let recoveryMessagePending = false;
 let latestSaveLoadPerformance: SaveLoadPerformance | null = null;
 
 function nowMs(): number {
@@ -1081,21 +1080,19 @@ export function parseCurrentSave(text: string): CurrentSaveEnvelope {
   return validateCurrentSaveValue(parseCurrentSaveJSON(text));
 }
 
-function quarantineInvalidSave(name: string, payload: string, error: unknown): void {
-  const reason = error instanceof Error ? error.message : '存档结构无效';
+/**
+ * 记录一次读取失败，并**保留**活动键。
+ *
+ * 旧实现先 `removeItem` 再把整份未压缩原文写进诊断键：十几 MB 的存档必然触发
+ * 配额错误并被静默吞掉，而活动键此时已经没了——用户既拿不到副本，也没有恢复
+ * 入口。现在无法读取的存档原样留在 localStorage，只有用户在欢迎页明确放弃时才删。
+ */
+function quarantineInvalidSave(payload: string, error: unknown): void {
   latestRecovery = {
     recoveredAt: new Date().toISOString(),
-    reason,
+    reason: error instanceof Error ? error.message : '存档结构无效',
     payload,
   };
-  recoveryMessagePending = true;
-
-  compressedStorage.removeItem(name);
-  try {
-    localStorage.setItem(SAVE_DIAGNOSTIC_KEY, JSON.stringify(latestRecovery));
-  } catch {
-    // The in-memory diagnostic remains available when browser storage is full.
-  }
 }
 
 export const currentSaveStorage: StateStorage = {
@@ -1141,7 +1138,7 @@ function readCurrentSave(name: string): { raw: string; envelope: CurrentSaveEnve
       recovered: true,
       failureReason: error instanceof Error ? error.message : String(error),
     };
-    quarantineInvalidSave(name, raw, error);
+    quarantineInvalidSave(raw, error);
     return null;
   }
 
@@ -1166,7 +1163,7 @@ function readCurrentSave(name: string): { raw: string; envelope: CurrentSaveEnve
       recovered: true,
       failureReason: error instanceof Error ? error.message : String(error),
     };
-    quarantineInvalidSave(name, raw, error);
+    quarantineInvalidSave(raw, error);
     return null;
   }
 }
@@ -1199,6 +1196,9 @@ export function createCurrentSavePersistStorage<T>(): PersistStorage<T> {
       return envelope;
     },
     setItem: (name, value) => {
+      // 读不出来的存档还在等用户处置：Zustand 每次 set() 都会走到这里，
+      // 一次写入就足以把唯一一份证据顶掉，所以一律拒绝，直到用户明确删除。
+      if (latestRecovery) return;
       if (hasSamePersistedState(lastValue, value)) return;
       lastValue = value;
       queueCompressedJSONValue(name, EDITION === 'personal' ? value : { ...value, edition: EDITION, presetId: PRESET_ID });
@@ -1210,19 +1210,50 @@ export function createCurrentSavePersistStorage<T>(): PersistStorage<T> {
   };
 }
 
-export function getSaveRecoveryMessage(): string | null {
-  if (!latestRecovery || !recoveryMessagePending) return null;
-  return `检测到不兼容或损坏的存档，已隔离并返回新游戏。${latestRecovery.reason}`;
+/**
+ * 旧版本写下的隔离副本。旧实现把整份原文塞进诊断键后删掉活动键，已经中招的
+ * 用户只能靠这个键取回数据，所以它仍然要读。
+ */
+export function readLegacySaveRecoveryDiagnostic(): SaveRecoveryDiagnostic | null {
+  try {
+    const raw = localStorage.getItem(SAVE_DIAGNOSTIC_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed)) return null;
+    const { recoveredAt, reason, payload } = parsed;
+    if (typeof reason !== 'string' || typeof payload !== 'string') return null;
+    return {
+      recoveredAt: typeof recoveredAt === 'string' ? recoveredAt : '',
+      reason,
+      payload,
+    };
+  } catch {
+    return null;
+  }
 }
 
-export function consumeSaveRecoveryMessage(): string | null {
-  const message = getSaveRecoveryMessage();
-  recoveryMessagePending = false;
-  return message;
+/** 本次会话的隔离记录优先，否则回落到旧版本留下的诊断副本。 */
+export function getSaveRecoveryDiagnostic(): SaveRecoveryDiagnostic | null {
+  return latestRecovery ?? readLegacySaveRecoveryDiagnostic();
 }
 
-export function getLatestSaveRecoveryDiagnostic(): SaveRecoveryDiagnostic | null {
-  return latestRecovery;
+/**
+ * 用户明确放弃：清掉被隔离的存档、旧诊断副本，以及任何在途写入。
+ * 走 `compressedStorage.removeItem` 而不是裸 `localStorage.removeItem`，
+ * 否则待写队列会在 `beforeunload` 时把刚删掉的存档重新写回来。
+ */
+export function discardQuarantinedSave(): void {
+  latestRecovery = null;
+  try {
+    compressedStorage.removeItem(SAVE_STORAGE_KEY);
+  } catch {
+    // 存储不可用时内存状态已清空，下一次加载会重新尝试读取。
+  }
+  try {
+    localStorage.removeItem(SAVE_DIAGNOSTIC_KEY);
+  } catch {
+    // 同上。
+  }
 }
 
 export function getLatestSaveLoadPerformance(): SaveLoadPerformance | null {
@@ -1231,6 +1262,5 @@ export function getLatestSaveLoadPerformance(): SaveLoadPerformance | null {
 
 export function __resetSaveRecoveryForTests(): void {
   latestRecovery = null;
-  recoveryMessagePending = false;
   latestSaveLoadPerformance = null;
 }

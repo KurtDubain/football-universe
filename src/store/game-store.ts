@@ -4,6 +4,7 @@ import { compressedStorage } from './compressed-storage';
 import {
   createCurrentSavePersistStorage,
   getLatestSaveLoadPerformance,
+  getSaveRecoveryDiagnostic,
   SAVE_SCHEMA_VERSION,
   SAVE_STORAGE_KEY,
   type SaveLoadPerformance,
@@ -286,6 +287,11 @@ export const useGameStore = create<GameStore>()(
         favoriteTeamIds?: string[];
         observationThemePreference?: ObservationThemePreference;
       }) => {
+        // 一份读不出来的存档还原样留在本机。直接开新局会用第一帧写入覆盖它，
+        // 所以必须先由用户在欢迎页下载或删除——这是唯一能保证不丢数据的顺序。
+        if (getSaveRecoveryDiagnostic()) {
+          throw new Error('本机还有一份无法读取的存档，请先在欢迎页下载或删除它。');
+        }
         const { initializeGameWorld } = await import('../engine/season/season-manager');
         preloadAdvanceRuntime();
         const actualSeed = seed ?? Math.floor(Math.random() * 1000000);
@@ -1084,7 +1090,7 @@ export const useGameStore = create<GameStore>()(
       name: SAVE_STORAGE_KEY,
       version: SAVE_SCHEMA_VERSION,
       // Validate the complete current envelope before Zustand can hydrate it.
-      // Invalid payloads are quarantined and removed from the active key.
+      // Invalid payloads stay in the active key until the user discards them.
       storage: createCurrentSavePersistStorage<PersistedGameState>(),
       partialize: (state) => ({
         world: state.world,

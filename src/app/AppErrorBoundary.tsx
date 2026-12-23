@@ -1,5 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
-import { SAVE_DIAGNOSTIC_KEY, SAVE_STORAGE_KEY } from '../store/save-schema';
+import { discardQuarantinedSave } from '../store/save-schema';
 
 interface AppErrorBoundaryProps {
   children: ReactNode;
@@ -63,8 +63,9 @@ export default class AppErrorBoundary extends Component<AppErrorBoundaryProps, A
 
   private resetSave = (): void => {
     if (!window.confirm('确定清除当前存档并重新开始吗？此操作无法撤销。')) return;
-    localStorage.removeItem(SAVE_STORAGE_KEY);
-    localStorage.removeItem(SAVE_DIAGNOSTIC_KEY);
+    // 走统一的删除入口：裸 localStorage.removeItem 不会清掉待写队列，
+    // 跳转触发 beforeunload 时刚删掉的存档会被重新写回来。
+    discardQuarantinedSave();
     if (this.props.onReset) {
       this.props.onReset();
       return;
