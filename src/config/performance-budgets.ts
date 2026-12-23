@@ -62,9 +62,9 @@ export const PRODUCTION_PERFORMANCE_BUDGETS = {
     // game-store) and the welcome page carries the recovery panel (initial
     // through App), while the pending-decision counter and the confirm copy
     // land in transfer-window-summary, which game-store already imports for
-    // the handoff summary. Measured on the audit build: initial JS 519,552 raw
-    // / 176,366 gzipped, so the caps clear by 448 and 634 bytes; entry JS stays
-    // at 195,651 / 61,838 and the precache set at 96 entries. Those gzip figures
+    // the handoff summary. Measured on the audit build on macOS: initial JS
+    // 519,552 raw / 176,368 gzipped, entry JS 195,651 / 61,839 and the precache
+    // set at 96 entries. Those gzip figures
     // move by a byte or two when a lazy chunk's hashed filename changes and an
     // initial chunk names it: AppErrorBoundary carries the settings route's
     // filename and the entry imports AppErrorBoundary, so editing changelog copy
@@ -73,8 +73,19 @@ export const PRODUCTION_PERFORMANCE_BUDGETS = {
     // call: main.tsx imports it for its side effect, so both locale files and
     // the i18next init sit in the initial graph while only the settings page
     // reads a translated string.
+    //
+    // 177,000 → 178,000 gzip for v4.99.3, raw cap unchanged. Every gzip figure
+    // here is whatever zlib the machine running the check links: the same bytes
+    // — identical raw sizes and identical chunk filenames — read 176,094
+    // gzipped for the personal build on macOS and 177,163 on the Linux CI
+    // runner (both at v4.99.2), so a cap sized on a laptop failed CI by 163
+    // bytes while the raw cap cleared by 1,045. The gzip cap is now sized
+    // against the CI runner: on macOS the audit build reads 176,368 and contest
+    // 175,210, and neither was reached on CI (the step stops at the first
+    // violation), so their CI figures are estimates until a run gets past the
+    // personal build.
     bytes: 520_000,
-    gzipBytes: 177_000,
+    gzipBytes: 178_000,
   },
   css: {
     // 190 KiB → 191.4 KiB for v4.69.0. The ceremony pages ship their own

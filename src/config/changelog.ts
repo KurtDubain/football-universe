@@ -11,6 +11,16 @@ export interface ReleaseNote {
  */
 export const CHANGELOG: ReleaseNote[] = [
   {
+    version: '4.99.3',
+    date: '2026-12-23',
+    title: '首屏 gzip 上限改按 CI 的口径定：同一份产物在两台机器上 gzip 相差约 1 KB',
+    items: [
+      '首屏 JS 的 gzip 上限从 177,000 调到 178,000，原始字节上限 520,000 不动。gzip 读数取决于跑检查那台机器的 zlib：同一份个人版产物（原始字节与 chunk 文件名完全相同）在本地 macOS 与 Linux CI 上量出来的 gzip 相差约 1 KB，于是按本地数字定的 177,000 在 CI 上超了 163 字节。原始字节跨机器一致，不受影响。逐字节实测只写在 src/config/performance-budgets.ts 里，不写在这条说明里——这段文字本身就在它所描述的那个包里。',
+      '这一版只改体积上限与说明：没有改动任何引擎数值，也没有新增随机数抽数；SAVE_SCHEMA_VERSION 仍是 26，存档形状不变。',
+      '证据：类型检查、lint、docs、changelog、scripts、audio 检查通过，全量 229 个测试文件 2118 项单测通过，本地审计版体积门禁通过。CI 上 contest 与 audit 两种构建的数字此前没有量到（步骤在个人版就中断了），需要一次 CI 运行来核对。',
+    ],
+  },
+  {
     version: '4.99.2',
     date: '2026-12-23',
     title: '不可逆操作先问一句：转会自动结算、导入存档、自定义开局、云存档下载',
