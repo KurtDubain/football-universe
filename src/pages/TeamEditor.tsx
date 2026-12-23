@@ -89,6 +89,7 @@ export default function TeamEditor() {
 
   const startGameWithCustom = async () => {
     if (starting) return;
+    if (world && !window.confirm('用自定义球队开新局会覆盖当前宇宙存档，且无法恢复。确定继续吗？')) return;
     setStarting(true);
     try {
       await newGame(undefined, { customTeams: parseCustomTeams(teams), gameMode: 'sandbox' });

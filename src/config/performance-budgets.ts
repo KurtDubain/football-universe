@@ -56,15 +56,23 @@ export const PRODUCTION_PERFORMANCE_BUDGETS = {
     // embedded commit id (initial 175,399 → ~175,600, entry ~61.3 KB), so the
     // gzip cap still clears by roughly 400 bytes.
     //
-    // 517,500 → 520,000 raw and 176,000 → 177,000 gzip, raised with v4.99.1.
-    // The unreadable-save round sits in the initial graph with no lazy boundary
-    // behind it: save-schema keeps the diagnostic read and the write gate
-    // (initial through game-store) and the welcome page carries the recovery
-    // panel (initial through App). Measured on the audit build at v4.99.1:
-    // initial JS 519,095 raw / 176,174 gzipped, so the caps clear by 905 and
-    // 826 bytes; entry JS stays at 195,650 / 61,838 and the precache set at 96
-    // entries. The caps are sized to also carry the v4.99.2 confirm round that
-    // follows, so the budget is not moved twice.
+    // 517,500 → 520,000 raw and 176,000 → 177,000 gzip for v4.99.1/v4.99.2.
+    // Both rounds sit in the initial graph with no lazy boundary behind them:
+    // save-schema keeps the diagnostic read and the write gate (initial through
+    // game-store) and the welcome page carries the recovery panel (initial
+    // through App), while the pending-decision counter and the confirm copy
+    // land in transfer-window-summary, which game-store already imports for
+    // the handoff summary. Measured on the audit build: initial JS 519,552 raw
+    // / 176,366 gzipped, so the caps clear by 448 and 634 bytes; entry JS stays
+    // at 195,651 / 61,838 and the precache set at 96 entries. Those gzip figures
+    // move by a byte or two when a lazy chunk's hashed filename changes and an
+    // initial chunk names it: AppErrorBoundary carries the settings route's
+    // filename and the entry imports AppErrorBoundary, so editing changelog copy
+    // alone moved entry gzip 61,841 → 61,838 at a fixed 195,651 raw. Raising the
+    // cap instead of deferring src/i18n.ts (46,615 bytes) was the maintainer's
+    // call: main.tsx imports it for its side effect, so both locale files and
+    // the i18next init sit in the initial graph while only the settings page
+    // reads a translated string.
     bytes: 520_000,
     gzipBytes: 177_000,
   },

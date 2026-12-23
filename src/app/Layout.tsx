@@ -3,6 +3,8 @@ import { type ReactNode, useState, useEffect, useLayoutEffect, useMemo, useRef, 
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useGameStore } from '../store/game-store';
 import { getSeasonWindowDisplay, getWindowTypeLabel, getWindowTypeColor, getTeamName } from '../utils/format';
+import { describePendingTransferAutoResolve } from '../engine/transfers/transfer-window-summary';
+import type { GameWorld } from '../engine/season/season-manager';
 import Logo from '../components/Logo';
 import NewsTicker from '../components/NewsTicker';
 import CeremonyDirector from '../components/CeremonyDirector';
@@ -32,6 +34,11 @@ import {
   unlockGameAudio,
 } from '../feedback/game-feedback';
 import { preloadRouteForPath } from './route-modules';
+
+function confirmTransferAutoResolve(world: GameWorld | null, action: string): boolean {
+  const warning = describePendingTransferAutoResolve(world, action);
+  return !warning || window.confirm(warning);
+}
 
 function describeFloatingAdvanceAction({
   hasPendingJudgment,
@@ -411,6 +418,7 @@ export default function Layout({ children }: LayoutProps) {
     }
   };
   const handleWindowAdvance = async () => {
+    if (!confirmTransferAutoResolve(world, '推进')) return;
     setAdvanceLabel('结算本轮');
     playUiFeedback('advance');
     try {
@@ -422,6 +430,7 @@ export default function Layout({ children }: LayoutProps) {
     }
   };
   const handleBatchAdvance = async (count: number) => {
+    if (!confirmTransferAutoResolve(world, `连续推进 ${count} 轮`)) return;
     setShowFastMenu(false);
     setAdvanceLabel(`结算 ${count} 轮`);
     playUiFeedback('advance');
@@ -434,6 +443,7 @@ export default function Layout({ children }: LayoutProps) {
     }
   };
   const handleKeyNodeAdvance = async () => {
+    if (!confirmTransferAutoResolve(world, '前往关键节点')) return;
     setShowFastMenu(false);
     setAdvanceLabel('前往关键节点');
     playUiFeedback('advance');
@@ -446,6 +456,7 @@ export default function Layout({ children }: LayoutProps) {
     }
   };
   const handleSkipSeason = async () => {
+    if (!confirmTransferAutoResolve(world, '跳过本赛季')) return;
     setShowFastMenu(false);
     setConfirmSkipSeason(false);
     setAdvanceLabel('结算本赛季');

@@ -45,7 +45,7 @@ import { runPostMatchProcessing } from './post-match';
 import { deriveInitialDoctrine } from '../clubs/doctrine';
 import { deriveInitialAcademyState } from '../clubs/academy';
 import { handleSeasonEnd } from './season-end';
-import { autoResolveRemaining } from '../transfers/transfer-window-actions';
+import { autoResolveRemaining, countPendingTransferDecisions } from '../transfers/transfer-window-actions';
 import { syncPlayerStatsTeamIds } from '../players/stats';
 import { generateRumors, shouldGenerateRumors } from '../transfers/rumor-generator';
 import { enforceStorageLimits, MEMORABLE_CAP } from './storage-limits';
@@ -1146,9 +1146,7 @@ export function executeCurrentWindow(world: GameWorld, options?: { favoriteTeamI
   const preNews: NewsItem[] = [];
   if (world.transferWindow && world.transferWindow.status === 'open') {
     const tw = world.transferWindow;
-    const pendingOffers = tw.incomingOffers.filter(o => o.resolution === 'pending').length;
-    const pendingTargets = tw.outgoingTargets.filter(t => t.resolution === 'pending').length;
-    const totalPending = pendingOffers + pendingTargets;
+    const totalPending = countPendingTransferDecisions(world);
     if (totalPending > 0) {
       world = autoResolveRemaining(world);
     }
@@ -1166,7 +1164,7 @@ export function executeCurrentWindow(world: GameWorld, options?: { favoriteTeamI
         windowIndex: world.seasonState.currentWindowIndex,
         type: 'rumor',
         title: `📋 第${tw.season}赛季转会窗口已自动结算 (${totalPending} 项)`,
-        description: `你未在赛季回顾里处理的 ${totalPending} 项转会决策已按默认策略自动完成。下次想精细操作可去「S${tw.season}回顾」打开。`,
+        description: `你未逐项处理的 ${totalPending} 项转会决策已按默认策略自动完成（收到的报价全部拒绝，候选目标全部跳过）。下次可在转会窗口打开时到「转会市场」逐项处理。`,
       });
       world = { ...world, newsLog: [...world.newsLog, ...preNews] };
     }

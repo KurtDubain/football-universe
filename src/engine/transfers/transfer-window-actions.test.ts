@@ -3,9 +3,10 @@ import {
   applyOfferTransfer,
   applyOutgoingBid,
   autoResolveRemaining,
+  countPendingTransferDecisions,
   signFreeAgent,
 } from './transfer-window-actions';
-import { buildTransferWindowHandoffSummary } from './transfer-window-summary';
+import { buildTransferWindowHandoffSummary, describePendingTransferAutoResolve } from './transfer-window-summary';
 import type { GameWorld } from '../season/season-manager';
 import type { Player, PlayerSeasonStats } from '../../types/player';
 import type { FinanceState, TeamBase } from '../../types/team';
@@ -208,6 +209,57 @@ describe('transfer-window store actions', () => {
       cashChanges: [{ teamId: 'buyer', delta: 0 }],
     });
     expect(resolved.rngState).toBe(before.rngState);
+  });
+
+  it('counts only the undecided items of an open window', () => {
+    const world = buildWorld();
+    const offer = (id: string, resolution: IncomingOffer['resolution']): IncomingOffer => ({
+      id,
+      playerId: 'p-sell',
+      playerName: 'p-sell',
+      playerPosition: 'FW',
+      playerRating: 84,
+      ownerTeamId: 'seller',
+      ownerTeamName: 'seller',
+      buyerId: 'buyer',
+      buyerName: 'buyer',
+      fee: 40,
+      resolution,
+    });
+    const target = (id: string, resolution: OutgoingTarget['resolution']): OutgoingTarget => ({
+      id,
+      playerId: 'p-sell',
+      playerName: 'p-sell',
+      playerPosition: 'FW',
+      playerRating: 84,
+      fromTeamId: 'seller',
+      fromTeamName: 'seller',
+      toTeamId: 'buyer',
+      suggestedFee: 40,
+      resolution,
+    });
+
+    expect(countPendingTransferDecisions(world)).toBe(0);
+
+    world.transferWindow!.incomingOffers = [offer('offer-pending', 'pending'), offer('offer-done', 'rejected')];
+    world.transferWindow!.outgoingTargets = [target('target-pending', 'pending'), target('target-done', 'skipped')];
+    expect(countPendingTransferDecisions(world)).toBe(2);
+
+    // 确认弹窗的文案与新闻共用这个计数，没有待定项时不给文案。
+    expect(describePendingTransferAutoResolve(world, '推进')).toContain('2 项');
+    expect(describePendingTransferAutoResolve(world, '推进')).toContain('无法撤销');
+    expect(describePendingTransferAutoResolve(null, '推进')).toBeNull();
+    expect(describePendingTransferAutoResolve(buildWorld(), '推进')).toBeNull();
+
+    // 自动结算之后没有待定项，弹窗和新闻都不该再提数字。
+    expect(countPendingTransferDecisions(autoResolveRemaining(world))).toBe(0);
+    expect(describePendingTransferAutoResolve(autoResolveRemaining(world), '推进')).toBeNull();
+
+    // 关掉的窗口和没有窗口都不算。
+    world.transferWindow!.status = 'closed';
+    expect(countPendingTransferDecisions(world)).toBe(0);
+    world.transferWindow = null;
+    expect(countPendingTransferDecisions(world)).toBe(0);
   });
 
   it('keeps a staged offer from overdrawing the buyer after finances changed', () => {

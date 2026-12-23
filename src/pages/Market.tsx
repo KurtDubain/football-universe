@@ -1,6 +1,13 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useGameStore } from '../store/game-store';
+import { describePendingTransferAutoResolve } from '../engine/transfers/transfer-window-summary';
+import type { GameWorld } from '../engine/season/season-manager';
+
+function confirmTransferAutoResolve(world: GameWorld | null, action: string): boolean {
+  const warning = describePendingTransferAutoResolve(world, action);
+  return !warning || window.confirm(warning);
+}
 import { formatMoney } from '../engine/economy/finance';
 import { Icon } from '../components/Icon';
 import { EmptyState, PageHeader } from '../components/ui';
@@ -267,7 +274,11 @@ export default function Market() {
         <div className="flex gap-2 w-full sm:w-auto">
           {(pendingOffers.length + pendingTargets.length > 0) && (
             <button
-              onClick={() => { closeTransferWindow(true); navigate('/', { state: { transferWindowClosed: 'auto' } }); }}
+              onClick={() => {
+                if (!confirmTransferAutoResolve(world, '全自动剩余')) return;
+                closeTransferWindow(true);
+                navigate('/', { state: { transferWindowClosed: 'auto' } });
+              }}
               className="text-xs px-3 py-2.5 min-h-[40px] bg-slate-700 hover:bg-slate-600 rounded text-slate-200 flex-1 sm:flex-none inline-flex items-center justify-center gap-1"
             ><Icon name="bolt" size={12} /> 全自动剩余</button>
           )}

@@ -407,6 +407,17 @@ export function signFreeAgent(
   };
 }
 
+/**
+ * 还没决定的转会决策数（收到的报价 + 候选目标）。
+ * 自动结算、确认弹窗和结算新闻共用这一个口径，弹窗里的数字才和新闻对得上。
+ */
+export function countPendingTransferDecisions(world: GameWorld): number {
+  const tw = world.transferWindow;
+  if (!tw || tw.status !== 'open') return 0;
+  return tw.incomingOffers.filter(o => o.resolution === 'pending').length
+    + tw.outgoingTargets.filter(t => t.resolution === 'pending').length;
+}
+
 /** Auto-handle any items the user didn't decide on:
  *   - incoming offer: reject (keep player)
  *   - outgoing target: skip

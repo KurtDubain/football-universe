@@ -70,8 +70,13 @@ describe('season opening window', () => {
         const outcome = executeCurrentWindow(world, { favoriteTeamIds });
         expect(outcome.world.rngState).toEqual(rngBefore);
         expect(outcome.world.totalElapsedWindows).toBe(elapsedBefore);
-        noticesReturned += outcome.news
-          .filter(item => item.title.includes('转会窗口已自动结算')).length;
+        const notices = outcome.news.filter(item => item.title.includes('转会窗口已自动结算'));
+        noticesReturned += notices.length;
+        for (const notice of notices) {
+          // 文案必须指向真实存在的入口：赛季回顾里没有转会内容，也没有重开转会窗的动作。
+          expect(notice.description).not.toContain('回顾');
+          expect(notice.description).toContain('转会市场');
+        }
         world = outcome.world;
         openingWindows++;
         continue;

@@ -1,6 +1,12 @@
 import { lazy, Suspense, useState, useEffect, useRef, useMemo, type CSSProperties } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useSwipe } from '../utils/use-swipe';
+import { describePendingTransferAutoResolve } from '../engine/transfers/transfer-window-summary';
+
+function confirmTransferAutoResolve(world: GameWorld | null, action: string): boolean {
+  const warning = describePendingTransferAutoResolve(world, action);
+  return !warning || window.confirm(warning);
+}
 import { useGameStore } from '../store/game-store';
 import { predictMatch } from '../engine/match/prediction';
 import { Icon, type IconName } from '../components/Icon';
@@ -1025,6 +1031,7 @@ export function MatchdayTab({
               aria-busy={isAdvancing}
               disabled={isAdvancing}
               onClick={() => {
+                if (!confirmTransferAutoResolve(world, '推进')) return;
                 playUiFeedback('advance');
                 void advanceWindow();
               }}
@@ -1047,7 +1054,10 @@ export function MatchdayTab({
                   label: actionPresentation.label,
                   ariaLabel: actionPresentation.ariaLabel,
                   stageLabel: getWindowTypeLabel(currentWindow.type),
-                  onAdvance: () => void advanceWindow(),
+                  onAdvance: () => {
+                    if (!confirmTransferAutoResolve(world, '推进')) return;
+                    void advanceWindow();
+                  },
                 }}
               />
             </Suspense>
@@ -1969,7 +1979,10 @@ function SeasonArchiveHandoff({
           <button
             type="button"
             data-testid="auto-resolve-season-transfer"
-            onClick={() => closeTransferWindow(true)}
+            onClick={() => {
+              if (!confirmTransferAutoResolve(world, '交由球队处理')) return;
+              closeTransferWindow(true);
+            }}
             className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded border border-slate-700 px-3 text-xs font-semibold text-slate-300 hover:border-slate-600 hover:text-white"
           >
             <Icon name="bolt" size={14} /> 交由球队处理

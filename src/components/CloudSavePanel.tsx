@@ -184,6 +184,8 @@ export default function CloudSavePanel({ season }: { season: number }) {
       setProgress({ phase: 'write', loaded: 0, total: 0, speed: 0 });
       // 写入本机是同步的校验 + 压缩（十几 MB 存档约一秒多），先把这一帧画出来再开始。
       await new Promise<void>((resolve) => { requestAnimationFrame(() => setTimeout(resolve, 0)); });
+      // 下载前那次确认隔着一整段传输，期间本机可能已经推进或重置过；写入前再问一次。
+      if (!window.confirm(`「${summary.name}」已下载完成。现在会覆盖本机当前存档并刷新页面，且无法撤销。确定写入吗？`)) return;
       importCurrentSave(SAVE_STORAGE_KEY, text);
       window.location.reload();
     } finally {

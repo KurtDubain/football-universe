@@ -1,4 +1,16 @@
 import type { GameWorld } from '../season/season-manager';
+import { countPendingTransferDecisions } from './transfer-window-actions';
+
+/**
+ * 转会窗还开着且有未处理决策时，给出确认弹窗的文案；没有待定项时返回 null。
+ * 数字与自动结算新闻取自同一个计数函数，弹窗和新闻不会各说各的。
+ */
+export function describePendingTransferAutoResolve(world: GameWorld | null, action: string): string | null {
+  if (!world) return null;
+  const pending = countPendingTransferDecisions(world);
+  if (pending === 0) return null;
+  return `还有 ${pending} 项转会决策未处理。${action}会按球队策略自动结算（收到的报价全部拒绝，候选目标全部跳过），且无法撤销。确定继续吗？`;
+}
 
 export interface TransferCashChange {
   teamId: string;
