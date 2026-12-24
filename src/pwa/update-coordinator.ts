@@ -43,6 +43,8 @@ export interface ReloadSafetySnapshot {
   isAdvancing: boolean;
   hasBlockingDialog: boolean;
   isRouteLoading: boolean;
+  /** An unsaved draft or an in-flight transfer that a reload would destroy. */
+  hasUnsavedWork: boolean;
 }
 
 export function parseRemoteAppVersion(value: unknown): RemoteAppVersion | null {
@@ -67,7 +69,8 @@ export function canReloadForAppUpdate(snapshot: ReloadSafetySnapshot): boolean {
   return snapshot.visible
     && !snapshot.isAdvancing
     && !snapshot.hasBlockingDialog
-    && !snapshot.isRouteLoading;
+    && !snapshot.isRouteLoading
+    && !snapshot.hasUnsavedWork;
 }
 
 interface UpdateCoordinatorOptions {

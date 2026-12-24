@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useGameStore } from '../store/game-store';
+import { setAppUpdateBlocker, useGameStore } from '../store/game-store';
 import { importCurrentSave } from '../store/save-backup';
 import { SAVE_STORAGE_KEY } from '../store/save-schema';
 import {
@@ -75,6 +75,12 @@ export default function CloudSavePanel({ season }: { season: number }) {
   const [progress, setProgress] = useState<PanelProgress | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const progressRef = useRef<{ phase: CloudSavePhase | null; startedAt: number }>({ phase: null, startedAt: 0 });
+
+  // 传输中途被自动更新刷新会掐断上传下载，所以传输期间挡住更新刷新。
+  useEffect(() => {
+    setAppUpdateBlocker('cloud-save-transfer', busy);
+    return () => setAppUpdateBlocker('cloud-save-transfer', false);
+  }, [busy]);
 
   useEffect(() => {
     if (!config) return;

@@ -47,6 +47,10 @@ import {
   type TransferWindowHandoffSummary,
 } from '../engine/transfers/transfer-window-summary';
 
+// 页面登记「现在不能被自动更新刷新」的理由时从这里取：路由页面已经依赖 game-store，
+// 让它们直接依赖 pwa/events 会把那个共享 chunk 的引用者集合改掉，多出一个预缓存条目。
+export { hasAppUpdateBlockers, setAppUpdateBlocker } from '../pwa/events';
+
 const ADVANCE_ERROR_MESSAGE = '本次推进没有完成，本次操作未提交。请重试；若问题持续，请刷新页面。';
 
 /**

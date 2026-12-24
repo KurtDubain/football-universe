@@ -3,7 +3,7 @@ import { lazy, Suspense, useState, useMemo, useSyncExternalStore } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useGameStore } from '../store/game-store';
-import { exportCurrentSave, importCurrentSave } from '../store/save-backup';
+import { downloadSaveFile, exportCurrentSave, importCurrentSave } from '../store/save-backup';
 import { SAVE_STORAGE_KEY } from '../store/save-schema';
 import { getTeamName } from '../utils/format';
 import { APP_VERSION } from '../version';
@@ -63,17 +63,6 @@ function updateStatusClass(state: AppUpdateState): string {
   if (state.phase === 'available' || state.phase === 'offline') return 'text-amber-300';
   if (state.phase === 'error' || state.phase === 'unsupported') return 'text-red-300';
   return 'text-slate-500';
-}
-
-/** 触发一次本地下载。立刻释放临时链接会让 Firefox / Safari 还没开始读就失去数据源。 */
-function downloadJsonFile(data: string, filename: string): void {
-  const blob = new Blob([data], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 export default function Settings() {
@@ -532,7 +521,7 @@ function SettingsContent({ world }: { world: GameWorld }) {
           <button
             onClick={() => {
               try {
-                downloadJsonFile(exportCurrentSave(saveKey), `football-universe-s${world.seasonState.seasonNumber}.json`);
+                downloadSaveFile(exportCurrentSave(saveKey), `football-universe-s${world.seasonState.seasonNumber}.json`);
                 setSaveMessage('存档已导出为标准 JSON');
               } catch (error) {
                 setSaveMessage(error instanceof Error ? error.message : '导出失败');
@@ -571,7 +560,7 @@ function SettingsContent({ world }: { world: GameWorld }) {
                       if (!window.confirm('导入会覆盖本机当前存档，且无法撤销。确定继续吗？继续前会先自动下载一份当前存档作备份。')) return;
                       // 覆盖前先自动导出一份当前存档：导入本身没有撤销。
                       const backup = exportCurrentSave(saveKey);
-                      downloadJsonFile(backup, `football-universe-backup-s${world.seasonState.seasonNumber}-${Date.now()}.json`);
+                      downloadSaveFile(backup, `football-universe-backup-s${world.seasonState.seasonNumber}-${Date.now()}.json`);
                       // 等下载真正开始再覆盖并刷新，否则页面重载可能把下载掐掉。
                       await new Promise<void>((resolve) => { window.setTimeout(resolve, 800); });
                       // 读文件、确认、备份下载都隔着时间，这期间可能已经开始推进。

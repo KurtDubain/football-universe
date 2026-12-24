@@ -16,6 +16,7 @@ import {
   compressedStorage,
   getLatestCompressedStorageReadPerformance,
   queueCompressedJSONValue,
+  syncCompressedStorageOwner,
   type CompressedStorageReadPerformance,
 } from './compressed-storage';
 import { SAVE_DIAGNOSTIC_KEY, SAVE_SCHEMA_VERSION, SAVE_STORAGE_KEY } from './save-constants';
@@ -97,6 +98,12 @@ export interface SaveLoadPerformance {
 
 let latestRecovery: SaveRecoveryDiagnostic | null = null;
 let latestSaveLoadPerformance: SaveLoadPerformance | null = null;
+/**
+ * The newest envelope this page has handed to storage (or hydrated from it).
+ * When a write is refused or fails, this is the save the page is actually
+ * playing — the one on disk is older.
+ */
+let latestEnvelope: unknown = null;
 
 function nowMs(): number {
   return typeof performance === 'undefined' ? Date.now() : performance.now();
@@ -1096,7 +1103,10 @@ function quarantineInvalidSave(payload: string, error: unknown): void {
 }
 
 export const currentSaveStorage: StateStorage = {
-  getItem: (name) => readCurrentSave(name)?.raw ?? null,
+  getItem: (name) => {
+    syncCompressedStorageOwner(name);
+    return readCurrentSave(name)?.raw ?? null;
+  },
   setItem: (name, value) => compressedStorage.setItem(name, value),
   removeItem: (name) => compressedStorage.removeItem(name),
 };
@@ -1189,10 +1199,13 @@ export function createCurrentSavePersistStorage<T>(): PersistStorage<T> {
   let lastValue: StorageValue<T> | null = null;
   return {
     getItem: (name) => {
+      // 水合即同步归属：这一页之后能写的，只有它读到的那一份。
+      syncCompressedStorageOwner(name);
       const loaded = readCurrentSave(name);
       if (!loaded) return null;
       const envelope = loaded.envelope as unknown as StorageValue<T>;
       lastValue = envelope;
+      latestEnvelope = envelope;
       return envelope;
     },
     setItem: (name, value) => {
@@ -1201,13 +1214,24 @@ export function createCurrentSavePersistStorage<T>(): PersistStorage<T> {
       if (latestRecovery) return;
       if (hasSamePersistedState(lastValue, value)) return;
       lastValue = value;
-      queueCompressedJSONValue(name, EDITION === 'personal' ? value : { ...value, edition: EDITION, presetId: PRESET_ID });
+      const queued = EDITION === 'personal' ? value : { ...value, edition: EDITION, presetId: PRESET_ID };
+      latestEnvelope = queued;
+      queueCompressedJSONValue(name, queued);
     },
     removeItem: (name) => {
       lastValue = null;
+      latestEnvelope = null;
       compressedStorage.removeItem(name);
     },
   };
+}
+
+/**
+ * 这一页内存里最新的存档信封。写入被另一个标签页拒绝、或因配额失败时，
+ * 磁盘上那份更旧，导出要走这里。
+ */
+export function getLatestSaveEnvelope(): unknown {
+  return latestEnvelope;
 }
 
 /**
@@ -1244,6 +1268,7 @@ export function getSaveRecoveryDiagnostic(): SaveRecoveryDiagnostic | null {
  */
 export function discardQuarantinedSave(): void {
   latestRecovery = null;
+  latestEnvelope = null;
   try {
     compressedStorage.removeItem(SAVE_STORAGE_KEY);
   } catch {
@@ -1263,4 +1288,5 @@ export function getLatestSaveLoadPerformance(): SaveLoadPerformance | null {
 export function __resetSaveRecoveryForTests(): void {
   latestRecovery = null;
   latestSaveLoadPerformance = null;
+  latestEnvelope = null;
 }

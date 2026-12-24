@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { compressToUTF16 } from 'lz-string';
+import { compressToUTF16, decompressFromUTF16 } from 'lz-string';
 import { afterEach, describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   compressedStorage,
   __flushCompressedStorageForTests,
   __resetCompressedStorageForTests,
   queueCompressedJSONValue,
+  syncCompressedStorageOwner,
 } from './compressed-storage';
 import type { CompressionWorkerRequest, CompressionWorkerResponse } from './compression-worker';
 
@@ -52,6 +53,11 @@ class FakeCompressionWorker {
 
 function readJSON(name: string): unknown {
   return JSON.parse(compressedStorage.getItem(name) as string);
+}
+
+/** What is on disk, ignoring any write this page is still holding in memory. */
+function readDiskJSON(name: string): unknown {
+  return JSON.parse(decompressFromUTF16(localStorage.getItem(name) as string));
 }
 
 beforeEach(() => {
@@ -244,5 +250,164 @@ describe('compressedStorage', () => {
     expect(readJSON('visibility-save')).toEqual({ season: 14 });
     expect(localStorage.getItem('visibility-save')).not.toBeNull();
     visibilityState.mockRestore();
+  });
+
+  it('retries a quota failure on its own and reports recovery once', () => {
+    vi.useFakeTimers();
+    const onError = vi.fn();
+    const onRecovered = vi.fn();
+    window.addEventListener('football-save-error', onError);
+    window.addEventListener('football-save-recovered', onRecovered);
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('quota', 'QuotaExceededError');
+    });
+
+    compressedStorage.setItem('retry-save', JSON.stringify({ season: 7 }));
+    vi.advanceTimersByTime(250);
+    expect(localStorage.getItem('retry-save')).toBeNull();
+    expect(onError).toHaveBeenCalledOnce();
+
+    // The retry runs without any new state change, and a second failed attempt
+    // does not repeat the error event.
+    vi.advanceTimersByTime(10_000);
+    expect(localStorage.getItem('retry-save')).toBeNull();
+    expect(onError).toHaveBeenCalledOnce();
+
+    setItem.mockRestore();
+    vi.advanceTimersByTime(20_000);
+    expect(readJSON('retry-save')).toEqual({ season: 7 });
+    expect(onRecovered).toHaveBeenCalledOnce();
+    window.removeEventListener('football-save-error', onError);
+    window.removeEventListener('football-save-recovered', onRecovered);
+  });
+});
+
+describe('compressedStorage 跨标签页归属', () => {
+  /** A second module instance stands in for a second tab: same localStorage, its own tab id. */
+  async function openOtherTab() {
+    vi.resetModules();
+    return import('./compressed-storage');
+  }
+
+  it('两个标签页都开着时先写的赢，后写的被拒且不进磁盘', async () => {
+    const otherTab = await openOtherTab();
+    const onConflict = vi.fn();
+    window.addEventListener('football-save-conflict', onConflict);
+    try {
+      syncCompressedStorageOwner('shared');
+      otherTab.syncCompressedStorageOwner('shared');
+
+      compressedStorage.setItem('shared', JSON.stringify({ from: 'A' }));
+      __flushCompressedStorageForTests();
+      otherTab.compressedStorage.setItem('shared', JSON.stringify({ from: 'B' }));
+      otherTab.__flushCompressedStorageForTests();
+
+      expect(readJSON('shared')).toEqual({ from: 'A' });
+      expect(onConflict).toHaveBeenCalledOnce();
+      // 后写的那个标签页内存里仍是自己的进度，导出拿得到。
+      expect(JSON.parse(otherTab.compressedStorage.getItem('shared') as string)).toEqual({ from: 'B' });
+
+      // 卸载也不能把过期的那一页写回去。
+      window.dispatchEvent(new Event('pagehide'));
+      expect(readJSON('shared')).toEqual({ from: 'A' });
+
+      // 重新载入（重新水合）之后，这一页可以接着写。
+      otherTab.syncCompressedStorageOwner('shared');
+      otherTab.compressedStorage.setItem('shared', JSON.stringify({ from: 'B-again' }));
+      otherTab.__flushCompressedStorageForTests();
+      expect(readJSON('shared')).toEqual({ from: 'B-again' });
+    } finally {
+      window.removeEventListener('football-save-conflict', onConflict);
+      otherTab.__resetCompressedStorageForTests();
+    }
+  });
+
+  it('一个标签页重置后，另一个标签页的写入被拒，存档不会复活', async () => {
+    const otherTab = await openOtherTab();
+    try {
+      compressedStorage.setItem('shared', JSON.stringify({ from: 'A' }));
+      __flushCompressedStorageForTests();
+      otherTab.syncCompressedStorageOwner('shared');
+
+      compressedStorage.removeItem('shared');
+      otherTab.compressedStorage.setItem('shared', JSON.stringify({ from: 'B' }));
+      otherTab.__flushCompressedStorageForTests();
+
+      expect(localStorage.getItem('shared')).toBeNull();
+    } finally {
+      otherTab.__resetCompressedStorageForTests();
+    }
+  });
+
+  it('导入存档的标签页接管归属，原来的标签页随后被拒', async () => {
+    const otherTab = await openOtherTab();
+    try {
+      compressedStorage.setItem('shared', JSON.stringify({ from: 'A' }));
+      __flushCompressedStorageForTests();
+      otherTab.syncCompressedStorageOwner('shared');
+
+      otherTab.replaceCompressedStorageItem('shared', JSON.stringify({ from: 'B-import' }));
+      otherTab.compressedStorage.setItem('shared', JSON.stringify({ from: 'B-next' }));
+      otherTab.__flushCompressedStorageForTests();
+      expect(readDiskJSON('shared')).toEqual({ from: 'B-next' });
+
+      compressedStorage.setItem('shared', JSON.stringify({ from: 'A-stale' }));
+      __flushCompressedStorageForTests();
+      // 磁盘上仍是导入那一页的存档：过期标签页的写入留在它自己的内存里。
+      expect(readDiskJSON('shared')).toEqual({ from: 'B-next' });
+      expect(readJSON('shared')).toEqual({ from: 'A-stale' });
+    } finally {
+      otherTab.__resetCompressedStorageForTests();
+    }
+  });
+
+  it('别的标签页写存档时，这一页立刻收到冲突事件', () => {
+    syncCompressedStorageOwner('shared');
+    const onConflict = vi.fn();
+    window.addEventListener('football-save-conflict', onConflict);
+
+    window.dispatchEvent(new StorageEvent('storage', { key: 'shared', newValue: 'written elsewhere' }));
+
+    expect(onConflict).toHaveBeenCalledOnce();
+    window.removeEventListener('football-save-conflict', onConflict);
+  });
+
+  it('从未同步过的 key 第一次写就是它的主人，已有别人写过则被拒', () => {
+    localStorage.setItem('foreign:owner', 'other-tab:3');
+    const onConflict = vi.fn();
+    window.addEventListener('football-save-conflict', onConflict);
+
+    compressedStorage.setItem('foreign', JSON.stringify({ from: 'B' }));
+    __flushCompressedStorageForTests();
+
+    expect(localStorage.getItem('foreign')).toBeNull();
+    expect(onConflict).toHaveBeenCalledOnce();
+    window.removeEventListener('football-save-conflict', onConflict);
+  });
+
+  it('压缩在途时别的标签页写了存档，这一页的写入仍然被拒', () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('Worker', FakeCompressionWorker);
+    syncCompressedStorageOwner('shared');
+    const onConflict = vi.fn();
+    window.addEventListener('football-save-conflict', onConflict);
+
+    queueCompressedJSONValue('shared', { from: 'A' });
+    vi.advanceTimersByTime(250);
+    const worker = FakeCompressionWorker.latest!;
+    expect(worker.requests).toHaveLength(1);
+    expect(localStorage.getItem('shared')).toBeNull();
+
+    // 一个还在跑旧版本、不写归属戳的标签页先把存档写进了磁盘：戳没变，只有冲突标记能拦住。
+    localStorage.setItem('shared', compressToUTF16(JSON.stringify({ from: 'B' })));
+    window.dispatchEvent(new StorageEvent('storage', { key: 'shared', newValue: 'written elsewhere' }));
+    expect(onConflict).toHaveBeenCalledOnce();
+
+    // Worker 这时才算完：这一页的世界已经过期，不能落地。
+    worker.respond(0);
+    expect(readDiskJSON('shared')).toEqual({ from: 'B' });
+    // 这一页内存里仍是自己的进度，导出拿得到。
+    expect(readJSON('shared')).toEqual({ from: 'A' });
+    window.removeEventListener('football-save-conflict', onConflict);
   });
 });

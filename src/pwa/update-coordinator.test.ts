@@ -7,6 +7,7 @@ import {
   deploymentReloadIdentity,
   parseRemoteAppVersion,
 } from './update-coordinator';
+import { hasAppUpdateBlockers, setAppUpdateBlocker } from './events';
 
 describe('app update coordinator', () => {
   afterEach(() => {
@@ -28,11 +29,24 @@ describe('app update coordinator', () => {
   });
 
   it('reloads only while visible, idle, and outside a blocking dialog', () => {
-    expect(canReloadForAppUpdate({ visible: true, isAdvancing: false, hasBlockingDialog: false, isRouteLoading: false })).toBe(true);
-    expect(canReloadForAppUpdate({ visible: false, isAdvancing: false, hasBlockingDialog: false, isRouteLoading: false })).toBe(false);
-    expect(canReloadForAppUpdate({ visible: true, isAdvancing: true, hasBlockingDialog: false, isRouteLoading: false })).toBe(false);
-    expect(canReloadForAppUpdate({ visible: true, isAdvancing: false, hasBlockingDialog: true, isRouteLoading: false })).toBe(false);
-    expect(canReloadForAppUpdate({ visible: true, isAdvancing: false, hasBlockingDialog: false, isRouteLoading: true })).toBe(false);
+    expect(canReloadForAppUpdate({ visible: true, isAdvancing: false, hasBlockingDialog: false, isRouteLoading: false, hasUnsavedWork: false })).toBe(true);
+    expect(canReloadForAppUpdate({ visible: false, isAdvancing: false, hasBlockingDialog: false, isRouteLoading: false, hasUnsavedWork: false })).toBe(false);
+    expect(canReloadForAppUpdate({ visible: true, isAdvancing: true, hasBlockingDialog: false, isRouteLoading: false, hasUnsavedWork: false })).toBe(false);
+    expect(canReloadForAppUpdate({ visible: true, isAdvancing: false, hasBlockingDialog: true, isRouteLoading: false, hasUnsavedWork: false })).toBe(false);
+    expect(canReloadForAppUpdate({ visible: true, isAdvancing: false, hasBlockingDialog: false, isRouteLoading: true, hasUnsavedWork: false })).toBe(false);
+  });
+
+  it('holds the reload while a page reports unsaved work', () => {
+    const safe = { visible: true, isAdvancing: false, hasBlockingDialog: false, isRouteLoading: false, hasUnsavedWork: false };
+    expect(canReloadForAppUpdate({ ...safe, hasUnsavedWork: true })).toBe(false);
+
+    setAppUpdateBlocker('team-editor-draft', true);
+    expect(hasAppUpdateBlockers()).toBe(true);
+    setAppUpdateBlocker('cloud-save-transfer', true);
+    setAppUpdateBlocker('team-editor-draft', false);
+    expect(hasAppUpdateBlockers()).toBe(true);
+    setAppUpdateBlocker('cloud-save-transfer', false);
+    expect(hasAppUpdateBlockers()).toBe(false);
   });
 
   it('claims at most one fallback reload for the same remote deployment', () => {

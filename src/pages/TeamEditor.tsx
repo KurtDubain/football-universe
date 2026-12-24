@@ -1,6 +1,6 @@
-import { useState, useMemo, useId } from 'react';
+import { useState, useMemo, useId, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useGameStore } from '../store/game-store';
+import { setAppUpdateBlocker, useGameStore } from '../store/game-store';
 import { defaultTeams } from '../config/teams';
 import type { TeamBase, TeamTier } from '../types/team';
 import { parseCustomTeams } from '../engine/validation/custom-teams';
@@ -31,6 +31,13 @@ export default function TeamEditor() {
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
   const [search, setSearch] = useState('');
   const [starting, setStarting] = useState(false);
+  // 草稿只在组件 state 里，没存成模板就刷新会丢；自动更新因此要等它存好或离开。
+  const [dirty, setDirty] = useState(false);
+
+  useEffect(() => {
+    setAppUpdateBlocker('team-editor-draft', dirty);
+    return () => setAppUpdateBlocker('team-editor-draft', false);
+  }, [dirty]);
 
   const filtered = useMemo(() => {
     return teams.map((t, i) => ({ team: t, idx: i }))
@@ -39,11 +46,13 @@ export default function TeamEditor() {
 
   const updateTeam = (idx: number, patch: Partial<TeamBase>) => {
     setTeams(ts => ts.map((t, i) => i === idx ? { ...t, ...patch } : t));
+    setDirty(true);
   };
 
   const saveTemplate = () => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(parseCustomTeams(teams)));
+      setDirty(false);
       alert('模板已保存到本地');
     } catch (error) {
       alert(error instanceof Error ? `保存失败：${error.message}` : '保存失败');
@@ -53,6 +62,7 @@ export default function TeamEditor() {
   const resetToDefault = () => {
     if (confirm('确定要重置为默认球队吗？所有自定义将丢失。')) {
       setTeams([...defaultTeams]);
+      setDirty(true);
     }
   };
 
@@ -78,6 +88,7 @@ export default function TeamEditor() {
         try {
           const parsed = parseCustomTeams(JSON.parse(ev.target?.result as string));
           setTeams(parsed);
+          setDirty(true);
           alert('导入成功');
         } catch (error) {
           alert(error instanceof Error ? `导入失败：${error.message}` : '导入失败：JSON 格式错误');

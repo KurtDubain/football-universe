@@ -84,8 +84,26 @@ export const PRODUCTION_PERFORMANCE_BUDGETS = {
     // 175,210, and neither was reached on CI (the step stops at the first
     // violation), so their CI figures are estimates until a run gets past the
     // personal build.
-    bytes: 520_000,
-    gzipBytes: 178_000,
+    //
+    // 520,000 → 523,000 raw and 178,000 → 180,000 gzip for v4.99.5. The
+    // cross-tab save ownership, the storage retry timer and the update-blocker
+    // registry all sit in the initial graph: compressed-storage and
+    // save-schema are reached synchronously from game-store, and the two
+    // reload banners are rendered by Layout. Measured on the audit build on
+    // macOS: initial JS 521,435 raw / 177,118 gzipped (the old raw cap was
+    // short by 1,435), entry JS 195,653 / 61,838, CSS back at 203,973 — the
+    // banners reuse utility classes the sheet already had — and the precache
+    // set at 96 entries. The set holds at 96 because pwa/events is now inlined
+    // into the game-store chunk while version.ts became a one-module chunk of
+    // its own (version-*.js); importing pwa/events straight from the two route
+    // components instead would have split the shared chunk in two and made a
+    // 97th entry. The gzip cap is sized against the CI runner as in v4.99.3:
+    // the same bytes read about 1.1 KB higher there, so a local 177,118 is
+    // roughly 178,200 on CI. Deferring src/i18n.ts would still buy back 46,615
+    // bytes of this graph in one line and remains the largest lever left; it
+    // was the maintainer's call not to take it in v4.99.2, and it stays theirs.
+    bytes: 523_000,
+    gzipBytes: 180_000,
   },
   css: {
     // 190 KiB → 191.4 KiB for v4.69.0. The ceremony pages ship their own

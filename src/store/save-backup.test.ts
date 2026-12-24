@@ -2,8 +2,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { initializeGameWorld } from '../engine/season/season-manager';
 import { __flushCompressedStorageForTests, compressedStorage } from './compressed-storage';
-import { exportCurrentSave, importCurrentSave } from './save-backup';
-import { SAVE_SCHEMA_VERSION } from './save-schema';
+import { exportCurrentSave, exportInMemorySave, importCurrentSave } from './save-backup';
+import { SAVE_SCHEMA_VERSION, __resetSaveRecoveryForTests, createCurrentSavePersistStorage } from './save-schema';
 
 const KEY = 'football-save-test';
 const currentSave = {
@@ -24,6 +24,7 @@ const normalizedCurrentSave = JSON.parse(serializedCurrentSave) as typeof curren
 
 beforeEach(() => {
   __flushCompressedStorageForTests();
+  __resetSaveRecoveryForTests();
   localStorage.clear();
 });
 
@@ -59,5 +60,18 @@ describe('current save backup', () => {
     __flushCompressedStorageForTests();
 
     expect(JSON.parse(exportCurrentSave(KEY))).toEqual(normalizedCurrentSave);
+  });
+
+  it('exports the save this page is holding when the write never reached disk', () => {
+    const storage = createCurrentSavePersistStorage<typeof currentSave.state>();
+    expect(() => exportInMemorySave()).toThrow('当前没有可导出的存档');
+
+    storage.setItem?.(KEY, currentSave);
+    // Nothing was flushed, so the save on disk is not this one.
+    expect(localStorage.getItem(KEY)).toBeNull();
+    expect(JSON.parse(exportInMemorySave())).toEqual(normalizedCurrentSave);
+
+    storage.removeItem?.(KEY);
+    expect(() => exportInMemorySave()).toThrow('当前没有可导出的存档');
   });
 });

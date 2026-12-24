@@ -1,4 +1,4 @@
-import { useGameStore } from '../store/game-store';
+import { hasAppUpdateBlockers, useGameStore } from '../store/game-store';
 import { APP_VERSION } from '../version';
 import {
   canReloadForAppUpdate,
@@ -100,6 +100,7 @@ function isSafeToReload(): boolean {
     isAdvancing: useGameStore.getState().isAdvancing,
     hasBlockingDialog: Boolean(document.querySelector('[role="dialog"][aria-modal="true"]')),
     isRouteLoading: Boolean(document.querySelector('[data-route-loading="true"]')),
+    hasUnsavedWork: hasAppUpdateBlockers(),
   });
 }
 

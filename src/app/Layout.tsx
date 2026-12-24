@@ -18,6 +18,7 @@ import {
   useAdvancePreferences,
 } from './advance-preferences';
 import { SAVE_STORAGE_KEY } from '../store/save-schema';
+import { downloadSaveFile, exportInMemorySave } from '../store/save-backup';
 import { conservativeUTF16Bytes, isSaveNearCapacity } from '../store/save-budget';
 import MobileDrawer from '../components/MobileDrawer';
 import FloatingAdvanceButton from '../components/FloatingAdvanceButton';
@@ -255,6 +256,7 @@ export default function Layout({ children }: LayoutProps) {
   const [confirmSkipSeason, setConfirmSkipSeason] = useState(false);
   const [advanceLabel, setAdvanceLabel] = useState<string | null>(null);
   const [saveError, setSaveError] = useState(false);
+  const [saveConflict, setSaveConflict] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
   const routeScrollSaveTimerRef = useRef<number | null>(null);
   const routeRestoreRef = useRef({ identity: '', target: 0, active: false });
@@ -286,9 +288,33 @@ export default function Layout({ children }: LayoutProps) {
 
   useEffect(() => {
     const handleSaveError = () => setSaveError(true);
+    const handleSaveRecovered = () => setSaveError(false);
     window.addEventListener('football-save-error', handleSaveError);
-    return () => window.removeEventListener('football-save-error', handleSaveError);
+    window.addEventListener('football-save-recovered', handleSaveRecovered);
+    return () => {
+      window.removeEventListener('football-save-error', handleSaveError);
+      window.removeEventListener('football-save-recovered', handleSaveRecovered);
+    };
   }, []);
+
+  useEffect(() => {
+    const handleSaveConflict = (event: Event) => {
+      const detail = (event as CustomEvent<{ name?: string }>).detail;
+      if (detail?.name === SAVE_STORAGE_KEY) setSaveConflict(true);
+    };
+    window.addEventListener('football-save-conflict', handleSaveConflict);
+    return () => window.removeEventListener('football-save-conflict', handleSaveConflict);
+  }, []);
+
+  // 磁盘上那份可能比这一页旧（另一个标签页先写了，或写入因配额失败），导出走内存。
+  const exportThisPage = useCallback(() => {
+    try {
+      const season = world?.seasonState?.seasonNumber ?? 0;
+      downloadSaveFile(exportInMemorySave(), `football-universe-this-page-s${season}-${Date.now()}.json`);
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : '导出失败');
+    }
+  }, [world]);
 
   useEffect(() => {
     const preloadFromEvent = (event: Event) => {
@@ -1018,8 +1044,18 @@ export default function Layout({ children }: LayoutProps) {
 
       {saveError && (
         <div role="alert" className="fixed left-3 right-3 bottom-[max(0.75rem,calc(env(safe-area-inset-bottom)+3.5rem))] sm:bottom-3 sm:left-auto sm:w-96 z-[120] bg-red-950 border border-red-700 text-red-100 px-3 py-3 rounded-lg shadow-xl flex items-start gap-3">
-          <span className="text-xs flex-1">存档写入失败，当前进度仍保留在本页内存中。请先释放浏览器存储空间，再继续操作。</span>
+          <span className="text-xs flex-1">存档写入失败，最新进度还没存进浏览器。释放空间后会自动重试；也可以先导出一份。</span>
+          <button type="button" onClick={exportThisPage} className="shrink-0 text-xs text-red-300 underline hover:text-white">立即导出</button>
           <button aria-label="关闭存档错误提示" onClick={() => setSaveError(false)} className="w-8 h-8 shrink-0 text-red-300 hover:text-white">×</button>
+        </div>
+      )}
+      {saveConflict && (
+        <div role="alert" className="fixed left-3 right-3 bottom-[max(0.75rem,calc(env(safe-area-inset-bottom)+3.5rem))] sm:bottom-3 sm:left-auto sm:w-96 z-[120] bg-amber-950/60 border border-amber-700/50 text-amber-100 px-3 py-3 rounded-lg shadow-xl flex items-start gap-3">
+          <span className="text-xs flex-1">另一个标签页已经更新了存档，这一页不再写入。重新载入会换成最新存档；想留下这一页的进度，先导出。</span>
+          <button type="button" onClick={() => window.location.reload()} className="shrink-0 text-xs text-amber-300 hover:text-white underline">重新载入</button>
+          {world && (
+            <button type="button" onClick={exportThisPage} className="shrink-0 text-xs text-amber-300 hover:text-white underline">导出本页存档</button>
+          )}
         </div>
       )}
       {advanceError && (
