@@ -49,6 +49,17 @@ import {
 
 const ADVANCE_ERROR_MESSAGE = '本次推进没有完成，本次操作未提交。请重试；若问题持续，请刷新页面。';
 
+/**
+ * 推进锁的写入侧。推进一旦开始，就按启动那一刻的 `world` 快照往下算，批量推进和跳季还会在
+ * 循环里让出事件循环；期间引擎还会原地写杯赛对阵（`leagueCup` / `superCup` 的 fixture 结果）。
+ * 这时再让别的操作改世界只有两种结局：被在途任务盖回去，或者让这次推进作废却把半截结果留在
+ * 玩家手里。所以推进期间所有写 `world` 的入口一律拿不到世界——操作变成空操作，推进照常提交。
+ * 整局替换（重置、开新局）不走这里，由 `commitAdvance` 的身份校验负责。
+ */
+function writableWorld(get: () => GameStore): GameWorld | null {
+  return get().isAdvancing ? null : get().world;
+}
+
 async function importAdvanceRuntime() {
   const [orchestration, worldResponse, storageLimits] = await Promise.all([
     import('./advance-orchestration'),
@@ -78,7 +89,7 @@ function preloadAdvanceRuntime(): void {
   void loadAdvanceRuntime().catch(() => undefined);
 }
 
-interface GameStore {
+export interface GameStore {
   world: GameWorld | null;
   initialized: boolean;
   lastResults: MatchResult[];
@@ -330,7 +341,7 @@ export const useGameStore = create<GameStore>()(
         await yieldForAdvanceFeedback();
         try {
           const {
-            buildAdvanceCompletionState,
+            commitAdvance,
             buildAdvanceWorldResponse,
             executeWindowWithObservationSettlement,
           } = await loadAdvanceRuntime();
@@ -355,7 +366,7 @@ export const useGameStore = create<GameStore>()(
             },
           );
 
-          set(state => buildAdvanceCompletionState(state, {
+          return commitAdvance(set, get, {
             previousWorld: world,
             world: updatedWorld,
             favoriteTeamIds,
@@ -363,8 +374,7 @@ export const useGameStore = create<GameStore>()(
             lastNews: result.news,
             lastObservationSettlements: result.observationSettlements,
             lastWorldResponse: worldResponse,
-          }));
-          return true;
+          });
         } catch (e) {
           console.error('Error advancing window:', e);
           set({ isAdvancing: false, advanceError: ADVANCE_ERROR_MESSAGE });
@@ -380,7 +390,7 @@ export const useGameStore = create<GameStore>()(
         await yieldForAdvanceFeedback();
         try {
           const {
-            buildAdvanceCompletionState,
+            commitAdvance,
             buildAdvanceWorldResponse,
             enforceStorageLimits,
             executeWindowWithObservationSettlement,
@@ -433,7 +443,7 @@ export const useGameStore = create<GameStore>()(
               narrativeMemory: get().narrativeMemory,
             },
           );
-          set(state => buildAdvanceCompletionState(state, {
+          return commitAdvance(set, get, {
             previousWorld,
             world: updatedWorld,
             favoriteTeamIds,
@@ -441,8 +451,7 @@ export const useGameStore = create<GameStore>()(
             lastNews: allNews,
             lastObservationSettlements: observationSettlements,
             lastWorldResponse: worldResponse,
-          }));
-          return true;
+          });
         } catch (e) {
           console.error('Error in batch advance:', e);
           set({ isAdvancing: false, advanceError: ADVANCE_ERROR_MESSAGE });
@@ -458,7 +467,7 @@ export const useGameStore = create<GameStore>()(
         await yieldForAdvanceFeedback();
         try {
           const {
-            buildAdvanceCompletionState,
+            commitAdvance,
             buildAdvanceWorldResponse,
             enforceStorageLimits,
             executeWindowWithObservationSettlement,
@@ -511,7 +520,7 @@ export const useGameStore = create<GameStore>()(
               narrativeMemory: get().narrativeMemory,
             },
           );
-          set(state => buildAdvanceCompletionState(state, {
+          return commitAdvance(set, get, {
             previousWorld,
             world: updatedWorld,
             favoriteTeamIds,
@@ -519,8 +528,7 @@ export const useGameStore = create<GameStore>()(
             lastNews: allNews,
             lastObservationSettlements: observationSettlements,
             lastWorldResponse: worldResponse,
-          }));
-          return true;
+          });
         } catch (e) {
           console.error('Error in advanceUntil:', e);
           set({ isAdvancing: false, advanceError: ADVANCE_ERROR_MESSAGE });
@@ -537,7 +545,7 @@ export const useGameStore = create<GameStore>()(
         await yieldForAdvanceFeedback();
         try {
           const {
-            buildAdvanceCompletionState,
+            commitAdvance,
             buildAdvanceWorldResponse,
             enforceStorageLimits,
             executeWindowWithObservationSettlement,
@@ -602,7 +610,7 @@ export const useGameStore = create<GameStore>()(
               narrativeMemory: get().narrativeMemory,
             },
           );
-          set(state => buildAdvanceCompletionState(state, {
+          return commitAdvance(set, get, {
             previousWorld,
             world: updatedWorld,
             favoriteTeamIds,
@@ -610,8 +618,7 @@ export const useGameStore = create<GameStore>()(
             lastNews: allNews,
             lastObservationSettlements: observationSettlements,
             lastWorldResponse: worldResponse,
-          }));
-          return true;
+          });
         } catch (e) {
           console.error('Error skipping current season:', e);
           set({ isAdvancing: false, advanceError: ADVANCE_ERROR_MESSAGE });
@@ -633,7 +640,7 @@ export const useGameStore = create<GameStore>()(
         await yieldForAdvanceFeedback();
         try {
           const {
-            buildAdvanceCompletionState,
+            commitAdvance,
             buildAdvanceWorldResponse,
             enforceStorageLimits,
             executeWindowWithObservationSettlement,
@@ -698,7 +705,7 @@ export const useGameStore = create<GameStore>()(
               narrativeMemory: get().narrativeMemory,
             },
           );
-          set(state => buildAdvanceCompletionState(state, {
+          return commitAdvance(set, get, {
             previousWorld,
             world: updatedWorld,
             favoriteTeamIds,
@@ -706,8 +713,7 @@ export const useGameStore = create<GameStore>()(
             lastNews: allNews,
             lastObservationSettlements: observationSettlements,
             lastWorldResponse: worldResponse,
-          }));
-          return true;
+          });
         } catch (e) {
           console.error('Error advancing to key node:', e);
           set({ isAdvancing: false, advanceError: ADVANCE_ERROR_MESSAGE });
@@ -776,20 +782,21 @@ export const useGameStore = create<GameStore>()(
       },
 
       setPrediction: (champion: string, relegated: string) => {
-        const { world } = get();
+        const world = writableWorld(get);
         if (!world || world.prediction || champion === relegated) return;
         set({ world: { ...world, prediction: { champion, relegated } } });
       },
 
       useGodHand: (teamId: string, type: 'boost' | 'nerf') => {
-        const { world } = get();
+        const world = writableWorld(get);
         if (!world) return;
         const updatedWorld = applyGodHandIntervention(world, teamId, type);
         if (updatedWorld !== world) set({ world: updatedWorld });
       },
 
       fireCoach: (teamId: string) => {
-        const { world, favoriteTeamIds } = get();
+        const { favoriteTeamIds } = get();
+        const world = writableWorld(get);
         // Allow firing coach for any favorited team
         if (!world || !favoriteTeamIds.includes(teamId)) return;
         // Coach is derived from coachStates (single source of truth post-v7).
@@ -845,7 +852,7 @@ export const useGameStore = create<GameStore>()(
       },
 
       setObservationJudgment: (fixtureId, kind, selection) => {
-        const { world } = get();
+        const world = writableWorld(get);
         if (!world) return;
         if (!isObservationSelectionValid(kind, selection)) return;
         const window = getCurrentWindow(world);
@@ -865,7 +872,7 @@ export const useGameStore = create<GameStore>()(
       },
 
       cancelObservationJudgment: () => {
-        const { world } = get();
+        const world = writableWorld(get);
         if (world?.pendingObservationJudgment) {
           set({ world: { ...world, pendingObservationJudgment: null } });
         }
@@ -890,7 +897,7 @@ export const useGameStore = create<GameStore>()(
       // and persisted via the debounced compressed-storage layer.
 
       acceptIncomingOffer: (offerId: string) => {
-        const { world } = get();
+        const world = writableWorld(get);
         if (!world?.transferWindow) return;
         const tw = world.transferWindow;
         const offer = tw.incomingOffers.find(o => o.id === offerId);
@@ -905,7 +912,7 @@ export const useGameStore = create<GameStore>()(
       },
 
       rejectIncomingOffer: (offerId: string) => {
-        const { world } = get();
+        const world = writableWorld(get);
         if (!world?.transferWindow) return;
         const tw = world.transferWindow;
         const updatedOffers = tw.incomingOffers.map(o => o.id === offerId
@@ -915,7 +922,7 @@ export const useGameStore = create<GameStore>()(
       },
 
       counterIncomingOffer: (offerId: string) => {
-        const { world } = get();
+        const world = writableWorld(get);
         if (!world?.transferWindow) return;
         const tw = world.transferWindow;
         const offer = tw.incomingOffers.find(o => o.id === offerId);
@@ -948,7 +955,7 @@ export const useGameStore = create<GameStore>()(
       },
 
       bidForOutgoingTarget: (targetId: string, fee: number) => {
-        const { world } = get();
+        const world = writableWorld(get);
         if (!world?.transferWindow) return;
         const tw = world.transferWindow;
         const target = tw.outgoingTargets.find(t => t.id === targetId);
@@ -989,7 +996,8 @@ export const useGameStore = create<GameStore>()(
       },
 
       signFromFreeAgentPool: (uuid: string, requestedTeamId?: string) => {
-        const { world, favoriteTeamIds } = get();
+        const { favoriteTeamIds } = get();
+        const world = writableWorld(get);
         if (!world?.transferWindow) return;
         const tw = world.transferWindow;
         if (tw.signedFromPool.includes(uuid)) return;
@@ -1006,7 +1014,7 @@ export const useGameStore = create<GameStore>()(
       },
 
       closeTransferWindow: (autoResolveRest: boolean) => {
-        let { world } = get();
+        let world = writableWorld(get);
         if (!world?.transferWindow) return;
         const beforeWorld = world;
         if (autoResolveRest) {
@@ -1079,7 +1087,7 @@ export const useGameStore = create<GameStore>()(
       },
 
       trimStorage: () => {
-        const { world } = get();
+        const world = writableWorld(get);
         if (!world) return null;
         const cleanup = archiveCompletedMatchDetails(world);
         set({ world: cleanup.world });

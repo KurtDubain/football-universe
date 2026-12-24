@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useGameStore } from '../store/game-store';
 import { importCurrentSave } from '../store/save-backup';
 import { SAVE_STORAGE_KEY } from '../store/save-schema';
 import {
@@ -173,6 +174,11 @@ export default function CloudSavePanel({ season }: { season: number }) {
 
   const handleDownload = (summary: CloudSaveSummary) => run(async () => {
     if (!config) return;
+    // 下载是「换存储 + 刷新」，在途推进的写入会把旧世界写回来，所以推进期间不接。
+    if (useGameStore.getState().isAdvancing) {
+      setMessage('正在推进，请等推进结束后再下载覆盖。');
+      return;
+    }
     if (!window.confirm(`下载「${summary.name}」会覆盖本机当前存档，确定继续吗？`)) return;
     const controller = beginTransfer();
     try {
@@ -186,6 +192,11 @@ export default function CloudSavePanel({ season }: { season: number }) {
       await new Promise<void>((resolve) => { requestAnimationFrame(() => setTimeout(resolve, 0)); });
       // 下载前那次确认隔着一整段传输，期间本机可能已经推进或重置过；写入前再问一次。
       if (!window.confirm(`「${summary.name}」已下载完成。现在会覆盖本机当前存档并刷新页面，且无法撤销。确定写入吗？`)) return;
+      // 整段传输期间本机可能已经开始推进，写入前再核一次。
+      if (useGameStore.getState().isAdvancing) {
+        setMessage('正在推进，请等推进结束后再下载覆盖。');
+        return;
+      }
       importCurrentSave(SAVE_STORAGE_KEY, text);
       window.location.reload();
     } finally {

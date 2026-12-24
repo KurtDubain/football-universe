@@ -1,9 +1,40 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pastSeasonOpening } from '../engine/season/test-world';
-import { __resetCompressedStorageForTests, compressedStorage } from './compressed-storage';
+import {
+  __flushCompressedStorageForTests,
+  __resetCompressedStorageForTests,
+  compressedStorage,
+} from './compressed-storage';
 import { useGameStore } from './game-store';
-import { SAVE_STORAGE_KEY } from './save-schema';
+import { ADVANCE_STALE_MESSAGE } from './advance-orchestration';
+import { __resetSaveRecoveryForTests, SAVE_STORAGE_KEY } from './save-schema';
+
+/**
+ * 推进中途的写入钩子。包一层 `executeWindowWithObservationSettlement`，在第 N 个窗口算完之后
+ * 同步执行一次写 `world` 的操作，用来复现「批量推进在循环里让出事件循环时，玩家点了别的按钮」。
+ * 默认不挂钩（`write` 为 null），只统计调用次数。
+ */
+const midAdvance = vi.hoisted(() => ({
+  afterWindow: 0,
+  calls: 0,
+  write: null as null | (() => void),
+}));
+
+vi.mock('./advance-orchestration', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./advance-orchestration')>();
+  return {
+    ...actual,
+    executeWindowWithObservationSettlement: (
+      ...args: Parameters<typeof actual.executeWindowWithObservationSettlement>
+    ) => {
+      const result = actual.executeWindowWithObservationSettlement(...args);
+      midAdvance.calls += 1;
+      if (midAdvance.write && midAdvance.calls === midAdvance.afterWindow) midAdvance.write();
+      return result;
+    },
+  };
+});
 
 /**
  * Start a fresh game already standing on the first matchday.
@@ -235,6 +266,102 @@ describe('game store advance scheduling', () => {
       narrativeMemory: [],
       starredFixtureIds: [],
       newAchievements: [],
+    });
+  });
+
+  describe('推进锁', () => {
+    beforeEach(() => {
+      midAdvance.afterWindow = 0;
+      midAdvance.calls = 0;
+      midAdvance.write = null;
+      __resetSaveRecoveryForTests();
+    });
+
+    afterEach(() => {
+      midAdvance.write = null;
+    });
+
+    it('推进期间所有写 world 的入口都拿不到世界，推进照常提交', async () => {
+      const before = useGameStore.getState().world!;
+      const [champion, relegated] = Object.keys(before.teamBases);
+      const fixtureId = before.seasonState.calendar[before.seasonState.currentWindowIndex].fixtures[0]?.id;
+      // 解雇教练只对关注球队开放，先关注上，否则这条断言会因为权限检查而空转。
+      useGameStore.getState().setFavoriteTeams([champion]);
+
+      const advance = useGameStore.getState().advanceWindow();
+      const state = useGameStore.getState();
+      state.setPrediction(champion, relegated);
+      state.useGodHand(champion, 'boost');
+      state.fireCoach(champion);
+      if (fixtureId) state.setObservationJudgment(fixtureId, 'goals', 'over-2');
+      state.cancelObservationJudgment();
+      state.acceptIncomingOffer('missing');
+      state.rejectIncomingOffer('missing');
+      state.counterIncomingOffer('missing');
+      state.bidForOutgoingTarget('missing', 1);
+      state.signFromFreeAgentPool('missing');
+      state.closeTransferWindow(false);
+      expect(state.trimStorage()).toBeNull();
+
+      expect(useGameStore.getState().world).toBe(before);
+      expect(await completeAdvance(advance)).toBe(true);
+      const after = useGameStore.getState();
+      expect(after.world).not.toBe(before);
+      expect(after.world!.prediction).toBeUndefined();
+      expect(after.world!.godHandUsed).toBeFalsy();
+      expect(after.advanceError).toBeNull();
+
+      // 锁只管推进期间：推进一结束，写入恢复正常。
+      after.setPrediction(champion, relegated);
+      expect(useGameStore.getState().world!.prediction).toEqual({ champion, relegated });
+    });
+
+    it('批量推进循环中途的写入被拒绝，结果与无人写入时逐字一致', async () => {
+      await completeAdvance(useGameStore.getState().batchAdvance(12));
+      const baseline = JSON.stringify(useGameStore.getState().world);
+
+      await startOnFirstMatchday(20260716);
+      const [champion, relegated] = Object.keys(useGameStore.getState().world!.teamBases);
+      midAdvance.afterWindow = 3;
+      midAdvance.write = () => useGameStore.getState().setPrediction(champion, relegated);
+
+      const completed = await completeAdvance(useGameStore.getState().batchAdvance(12));
+
+      expect(midAdvance.calls).toBeGreaterThanOrEqual(3);
+      expect(completed).toBe(true);
+      const state = useGameStore.getState();
+      expect(state.world!.prediction).toBeUndefined();
+      expect(state.advanceError).toBeNull();
+      expect(JSON.stringify(state.world)).toBe(baseline);
+    });
+
+    it('推进期间重置后旧任务不回写，也不留下空壳存档', async () => {
+      const advance = useGameStore.getState().advanceWindow();
+      useGameStore.getState().resetGame();
+      const completed = await completeAdvance(advance);
+
+      expect(completed).toBe(false);
+      const state = useGameStore.getState();
+      expect(state.world).toBeNull();
+      expect(state.initialized).toBe(false);
+      expect(state.isAdvancing).toBe(false);
+      expect(state.advanceError).toBeNull();
+      __flushCompressedStorageForTests();
+      expect(compressedStorage.getItem(SAVE_STORAGE_KEY)).toBeNull();
+      expect(localStorage.getItem(SAVE_STORAGE_KEY)).toBeNull();
+    });
+
+    it('推进期间开新局后旧任务不回写新局', async () => {
+      const advance = useGameStore.getState().advanceWindow();
+      await useGameStore.getState().newGame(424242);
+      const fresh = useGameStore.getState().world!;
+      const completed = await completeAdvance(advance);
+
+      expect(completed).toBe(false);
+      expect(useGameStore.getState().world).toBe(fresh);
+      expect(useGameStore.getState().world!.seed).toBe(424242);
+      expect(useGameStore.getState().isAdvancing).toBe(false);
+      expect(useGameStore.getState().advanceError).toBe(ADVANCE_STALE_MESSAGE);
     });
   });
 });

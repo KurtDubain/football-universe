@@ -1808,6 +1808,7 @@ function getNewsBorderColor(type: string): string {
 
 function PredictionPanel({ l1Teams, teamBases, seasonNumber }: { l1Teams: string[]; teamBases: Record<string, TeamBase>; seasonNumber: number }) {
   const setPrediction = useGameStore(s => s.setPrediction);
+  const isAdvancing = useGameStore(s => s.isAdvancing);
   const [champion, setChampion] = useState('');
   const [relegated, setRelegated] = useState('');
   const sameTeam = Boolean(champion) && champion === relegated;
@@ -1833,7 +1834,7 @@ function PredictionPanel({ l1Teams, teamBases, seasonNumber }: { l1Teams: string
             playUiFeedback('confirm');
           }
         }}
-          disabled={!champion || !relegated || sameTeam}
+          disabled={!champion || !relegated || sameTeam || isAdvancing}
           className="press-scale px-3 py-1.5 bg-amber-600 hover:bg-amber-500 disabled:bg-slate-700 disabled:text-slate-500 text-white text-xs rounded cursor-pointer transition-colors">
           确认预测
         </button>
@@ -1847,6 +1848,7 @@ function PredictionPanel({ l1Teams, teamBases, seasonNumber }: { l1Teams: string
 
 function GodHandPanel({ teamBases }: { teamBases: Record<string, TeamBase> }) {
   const applyGodHand = useGameStore(s => s.useGodHand);
+  const isAdvancing = useGameStore(s => s.isAdvancing);
   const [show, setShow] = useState(false);
   const [teamId, setTeamId] = useState('');
   const [type, setType] = useState<'boost' | 'nerf'>('boost');
@@ -1896,7 +1898,7 @@ function GodHandPanel({ teamBases }: { teamBases: Record<string, TeamBase> }) {
             setShow(false);
           }
         }}
-          disabled={!teamId}
+          disabled={!teamId || isAdvancing}
           className="press-scale px-3 py-1.5 bg-purple-600 hover:bg-purple-500 disabled:bg-slate-700 disabled:text-slate-500 text-white text-xs rounded cursor-pointer transition-colors">
           确认干预
         </button>
@@ -1919,6 +1921,7 @@ function SeasonArchiveHandoff({
   onObserveNext: () => void;
 }) {
   const closeTransferWindow = useGameStore(s => s.closeTransferWindow);
+  const isAdvancing = useGameStore(s => s.isAdvancing);
   const transferWindow = world.transferWindow?.status === 'open' ? world.transferWindow : null;
   const pendingOffers = transferWindow?.incomingOffers.filter(o => o.resolution === 'pending').length ?? 0;
   const pendingTargets = transferWindow?.outgoingTargets.filter(t => t.resolution === 'pending').length ?? 0;
@@ -1979,11 +1982,12 @@ function SeasonArchiveHandoff({
           <button
             type="button"
             data-testid="auto-resolve-season-transfer"
+            disabled={isAdvancing}
             onClick={() => {
               if (!confirmTransferAutoResolve(world, '交由球队处理')) return;
               closeTransferWindow(true);
             }}
-            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded border border-slate-700 px-3 text-xs font-semibold text-slate-300 hover:border-slate-600 hover:text-white"
+            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded border border-slate-700 px-3 text-xs font-semibold text-slate-300 hover:border-slate-600 hover:text-white disabled:opacity-50"
           >
             <Icon name="bolt" size={14} /> 交由球队处理
           </button>

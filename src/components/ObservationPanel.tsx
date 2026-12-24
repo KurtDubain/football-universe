@@ -37,6 +37,7 @@ export default function ObservationPanel({
 }) {
   const setJudgment = useGameStore(state => state.setObservationJudgment);
   const cancelJudgment = useGameStore(state => state.cancelObservationJudgment);
+  const isAdvancing = useGameStore(state => state.isAdvancing);
   const pending = world.pendingObservationJudgment ?? null;
   const [expanded, setExpanded] = useState(false);
   const [fixtureId, setFixtureId] = useState(pending?.fixtureId ?? fixtures[0]?.id ?? '');
@@ -145,6 +146,9 @@ export default function ObservationPanel({
               本轮观察判断
             </h3>
             <p className="mt-1 text-[11px] text-slate-500">每轮最多记录一条，不消耗资源，也不会影响赛果。</p>
+            {isAdvancing && (
+              <p role="status" className="mt-1 text-[11px] text-amber-300">正在推进，本轮判断暂时锁定。</p>
+            )}
           </div>
           <button type="button" onClick={() => { playUiFeedback('toggle_off'); setExpanded(false); }} className="min-h-11 px-2 text-xs text-slate-500 hover:text-slate-300">收起</button>
         </div>
@@ -190,12 +194,13 @@ export default function ObservationPanel({
               <button
                 key={option.selection}
                 type="button"
+                disabled={isAdvancing}
                 onClick={() => {
                   setJudgment(fixture.id, kind, option.selection);
                   playUiFeedback('confirm');
                   setExpanded(false);
                 }}
-                className={`press-scale min-h-11 rounded border px-2 text-xs transition-colors ${pending?.fixtureId === fixture.id && pending.kind === kind && pending.selection === option.selection
+                className={`press-scale min-h-11 rounded border px-2 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${pending?.fixtureId === fixture.id && pending.kind === kind && pending.selection === option.selection
                   ? 'border-sky-500 bg-sky-900/50 text-sky-100'
                   : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-sky-700'
                 }`}
@@ -209,7 +214,7 @@ export default function ObservationPanel({
           <div className="flex items-center justify-between gap-3 border-t border-slate-700 pt-2 text-[11px] text-slate-500">
             <span>{home.shortName} {prediction.homeWinPct}% · 平 {prediction.drawPct}% · {away.shortName} {prediction.awayWinPct}%</span>
             {pending && (
-              <button type="button" onClick={() => { cancelJudgment(); playUiFeedback('toggle_off'); }} className="min-h-9 shrink-0 px-2 text-red-400 hover:text-red-300">撤销判断</button>
+              <button type="button" disabled={isAdvancing} onClick={() => { cancelJudgment(); playUiFeedback('toggle_off'); }} className="min-h-9 shrink-0 px-2 text-red-400 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-50">撤销判断</button>
             )}
           </div>
         </div>

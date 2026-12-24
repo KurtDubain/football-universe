@@ -15,6 +15,7 @@ import {
 } from '../engine/season/season-manager';
 import { getCurrentWindow } from '../engine/season/world-selectors';
 import type { MatchResult } from '../types/match';
+import type { GameStore } from './game-store';
 
 export interface AdvanceCompletion {
   previousWorld: GameWorld;
@@ -83,6 +84,37 @@ export function buildAdvanceCompletionState(
       completion.world.totalElapsedWindows ?? 0,
     ),
   };
+}
+
+/**
+ * 推进期间有别的操作换掉了 `world`（转会、上帝之手、重置、新局……）。这次推进的结果是按
+ * 旧快照算出来的，直接提交会把那些改动悄悄盖回去，所以整次推进作废：玩家刚做的操作保留，
+ * 推进锁放开，提示他重新推进。
+ */
+export const ADVANCE_STALE_MESSAGE = '推进期间存档被重置或换成了新局，本次推进已取消，当前存档保持不变。';
+
+type AdvanceSet = (partial: Partial<GameStore> | ((state: GameStore) => Partial<GameStore>)) => void;
+
+/**
+ * 推进的唯一提交口。推进函数在 `await` 之前就抓了 `world` 快照，批量推进和跳季还会在循环里
+ * 让出事件循环。期间写 `world` 的入口已经在 store 侧被推进锁挡住（`writableWorld`），所以走到
+ * 这里身份对不上只剩整局替换：重置或开新局。这份结果是按旧快照算出来的，直接提交会把玩家刚
+ * 开的局盖回去，所以身份对不上就整次推进作废：新局保留，锁放开，提示重新推进。
+ */
+export function commitAdvance(
+  set: AdvanceSet,
+  get: () => GameStore,
+  completion: AdvanceCompletion,
+): boolean {
+  const currentWorld = get().world;
+  if (currentWorld !== completion.previousWorld) {
+    // 重置之后已经没有世界可保护：锁由 resetGame 放开，这里再 set 只会往欢迎页留一条
+    // 没人看的提示，并触发一次持久化写入，把刚清掉的存档位置写回一份空壳。
+    if (currentWorld) set({ isAdvancing: false, advanceError: ADVANCE_STALE_MESSAGE });
+    return false;
+  }
+  set(state => buildAdvanceCompletionState(state, completion));
+  return true;
 }
 
 export function executeWindowWithObservationSettlement(

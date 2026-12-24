@@ -679,10 +679,11 @@ export default function Layout({ children }: LayoutProps) {
 
       <div className="p-3 border-t border-slate-700/60 space-y-2">
         <button
+          disabled={isAdvancing}
           onClick={() => {
             if (window.confirm('确定要重置当前游戏吗？此操作会清除当前存档。')) resetGame();
           }}
-          className="mobile-nav-item w-full px-3 py-2 text-xs text-slate-500 hover:text-red-400 hover:bg-red-900/20 rounded-lg transition-colors cursor-pointer"
+          className="mobile-nav-item w-full px-3 py-2 text-xs text-slate-500 hover:text-red-400 hover:bg-red-900/20 rounded-lg transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
         >
           重置游戏
         </button>

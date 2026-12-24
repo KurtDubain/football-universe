@@ -91,6 +91,7 @@ function SettingsContent({ world }: { world: GameWorld }) {
   const toggleFavoriteTeam = useGameStore((s) => s.toggleFavoriteTeam);
   const resetGame = useGameStore((s) => s.resetGame);
   const trimStorage = useGameStore((s) => s.trimStorage);
+  const isAdvancing = useGameStore((s) => s.isAdvancing);
   const [showConfirm, setShowConfirm] = useState(false);
   const [guideOpen, setGuideOpen] = useState<string | null>(null);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
@@ -550,12 +551,18 @@ function SettingsContent({ world }: { world: GameWorld }) {
               type="file"
               accept=".json"
               className="sr-only"
+              disabled={isAdvancing}
               onChange={(e) => {
                 const input = e.target;
                 const file = input.files?.[0];
                 if (!file) return;
                 // 允许取消之后再次选同一个文件重试。
                 input.value = '';
+                // 导入是「换存储 + 刷新」，在途推进的写入会在刷新前后把旧世界写回来。
+                if (useGameStore.getState().isAdvancing) {
+                  setSaveMessage('正在推进，请等推进结束后再导入存档。');
+                  return;
+                }
                 const reader = new FileReader();
                 reader.onload = () => {
                   void (async () => {
@@ -567,6 +574,11 @@ function SettingsContent({ world }: { world: GameWorld }) {
                       downloadJsonFile(backup, `football-universe-backup-s${world.seasonState.seasonNumber}-${Date.now()}.json`);
                       // 等下载真正开始再覆盖并刷新，否则页面重载可能把下载掐掉。
                       await new Promise<void>((resolve) => { window.setTimeout(resolve, 800); });
+                      // 读文件、确认、备份下载都隔着时间，这期间可能已经开始推进。
+                      if (useGameStore.getState().isAdvancing) {
+                        setSaveMessage('正在推进，请等推进结束后再导入存档。');
+                        return;
+                      }
                       importCurrentSave(saveKey, text);
                       window.location.reload();
                     } catch (error) {
@@ -580,6 +592,7 @@ function SettingsContent({ world }: { world: GameWorld }) {
           </label> : <p className="text-xs text-slate-400">参赛版暂不支持手动导入；自动保存、刷新恢复和备份导出仍可使用。</p>}
 
           <button
+            disabled={isAdvancing}
             onClick={() => {
               if (!window.confirm('清理后将无法查看已完成比赛的事件回放和出场阵容快照。比分、技术统计、球员累计、奖项和财务都会保留。确定继续吗？')) return;
               const cleanup = trimStorage();
@@ -590,7 +603,7 @@ function SettingsContent({ world }: { world: GameWorld }) {
               const reducedKB = Math.max(0, cleanup.rawBytesBefore - cleanup.rawBytesAfter) / 1024;
               setSaveMessage(`已清理 ${cleanup.archivedResults} 场比赛的 ${cleanup.removedEvents} 条事件和 ${cleanup.removedMatchdaySnapshots} 份出场快照，原始存档减少约 ${reducedKB.toFixed(0)} KB；比分、技术统计和累计数据已保留。`);
             }}
-            className="w-full px-4 py-2 bg-slate-700 hover:bg-slate-600 text-slate-200 text-sm rounded-lg transition-colors cursor-pointer text-left"
+            className="w-full px-4 py-2 bg-slate-700 hover:bg-slate-600 disabled:opacity-50 disabled:cursor-not-allowed text-slate-200 text-sm rounded-lg transition-colors cursor-pointer text-left"
           >
             清理详细战报
             <span className="block text-[10px] text-slate-500 mt-0.5">删除已完成比赛的事件回放和出场阵容快照，保留赛果与统计</span>
@@ -608,8 +621,9 @@ function SettingsContent({ world }: { world: GameWorld }) {
         <h3 className="text-xs font-semibold text-red-400 uppercase tracking-wider mb-3">危险操作</h3>
         {!showConfirm ? (
           <button
+            disabled={isAdvancing}
             onClick={() => setShowConfirm(true)}
-            className="w-full px-4 py-2 bg-red-900/30 hover:bg-red-900/50 text-red-400 text-sm rounded-lg transition-colors cursor-pointer"
+            className="w-full px-4 py-2 bg-red-900/30 hover:bg-red-900/50 disabled:opacity-50 disabled:cursor-not-allowed text-red-400 text-sm rounded-lg transition-colors cursor-pointer"
           >
             重置游戏
             <span className="block text-[10px] text-red-500/60 mt-0.5">删除所有存档数据，重新开始</span>
@@ -619,8 +633,9 @@ function SettingsContent({ world }: { world: GameWorld }) {
             <p className="text-sm text-red-400">确定要删除所有数据吗？此操作不可撤销。</p>
             <div className="flex gap-2">
               <button
+                disabled={isAdvancing}
                 onClick={() => { resetGame(); setShowConfirm(false); }}
-                className="px-4 py-2 bg-red-600 hover:bg-red-500 text-white text-sm rounded-lg transition-colors cursor-pointer"
+                className="px-4 py-2 bg-red-600 hover:bg-red-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm rounded-lg transition-colors cursor-pointer"
               >
                 确认删除
               </button>

@@ -16,6 +16,7 @@ export default function TeamEditor() {
   const navigate = useNavigate();
   const newGame = useGameStore(s => s.newGame);
   const world = useGameStore(s => s.world);
+  const isAdvancing = useGameStore(s => s.isAdvancing);
 
   const [teams, setTeams] = useState<TeamBase[]>(() => {
     try {
@@ -204,12 +205,12 @@ export default function TeamEditor() {
 
         {/* Action buttons */}
         <div className="flex gap-3 flex-wrap pt-2">
-          <button onClick={startVanilla} disabled={starting}
-            className="flex-1 px-5 py-3 bg-[var(--surface-raised)] hover:bg-slate-700 border border-[var(--border-strong)] text-slate-300 font-medium rounded-lg cursor-pointer transition-colors">
+          <button onClick={startVanilla} disabled={starting || isAdvancing}
+            className="flex-1 px-5 py-3 bg-[var(--surface-raised)] hover:bg-slate-700 border border-[var(--border-strong)] text-slate-300 font-medium rounded-lg cursor-pointer transition-colors disabled:cursor-not-allowed disabled:opacity-50">
             {starting ? '正在创建宇宙…' : '放弃编辑，用默认球队开新局'}
           </button>
-          <button onClick={startGameWithCustom} disabled={starting} data-ui-feedback="confirm"
-            className="flex-1 px-5 py-3 bg-[var(--action)] hover:bg-[var(--action-hover)] text-white font-bold rounded-lg cursor-pointer shadow-lg shadow-black/25">
+          <button onClick={startGameWithCustom} disabled={starting || isAdvancing} data-ui-feedback="confirm"
+            className="flex-1 px-5 py-3 bg-[var(--action)] hover:bg-[var(--action-hover)] text-white font-bold rounded-lg cursor-pointer shadow-lg shadow-black/25 disabled:cursor-not-allowed disabled:opacity-50">
             {starting ? '正在创建宇宙…' : '用自定义球队开局'}
           </button>
         </div>

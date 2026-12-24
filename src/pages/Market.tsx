@@ -50,6 +50,7 @@ export default function Market() {
   const bidForOutgoingTarget = useGameStore((s) => s.bidForOutgoingTarget);
   const signFromFreeAgentPool = useGameStore((s) => s.signFromFreeAgentPool);
   const closeTransferWindow = useGameStore((s) => s.closeTransferWindow);
+  const isAdvancing = useGameStore((s) => s.isAdvancing);
   const navigate = useNavigate();
   const [bidValues, setBidValues] = useState<Record<string, number>>({});
   const [freeAgentTeamId, setFreeAgentTeamId] = useState(favoriteTeamIds[0] ?? '');
@@ -109,6 +110,12 @@ export default function Market() {
         )}
       />
 
+      {isAdvancing && (
+        <p role="status" className="rounded-lg border border-amber-700/40 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
+          正在推进，转会决策暂时锁定；推进结束后可继续处理。
+        </p>
+      )}
+
       {/* Incoming offers */}
       <Section title={<><Icon name="inbox" size={14} className="inline-block mr-1" /> 收到的报价 ({pendingOffers.length})</>} emptyMessage={tw.incomingOffers.length === 0 ? '本赛季无人向你的球队报价' : undefined}>
         {pendingOffers.map(o => (
@@ -127,7 +134,7 @@ export default function Market() {
               <span className="block text-[10px] text-slate-500 mt-1">成交后 {o.ownerTeamName} 阵容剩余 {Math.max(0, (world.squads[o.ownerTeamId]?.length ?? 1) - 1)} 人</span>
             </div>
             <div className="flex gap-2 flex-wrap">
-              <button onClick={() => acceptIncomingOffer(o.id)} className="text-xs px-3 py-2 sm:py-1.5 min-h-[36px] bg-emerald-700 hover:bg-emerald-600 rounded text-white inline-flex items-center gap-1"><Icon name="check" size={12} /> 接受 {formatMoney(o.fee)}</button>
+              <button disabled={isAdvancing} onClick={() => acceptIncomingOffer(o.id)} className="text-xs px-3 py-2 sm:py-1.5 min-h-[36px] bg-emerald-700 hover:bg-emerald-600 disabled:bg-slate-700 disabled:text-slate-500 rounded text-white inline-flex items-center gap-1"><Icon name="check" size={12} /> 接受 {formatMoney(o.fee)}</button>
               {(() => {
                 const counterFee = suggestCounterFee(o);
                 const probability = counterAcceptanceProbability({
@@ -136,9 +143,9 @@ export default function Market() {
                   buyerCash: world.teamFinances[o.buyerId]?.cash,
                   needScore: o.needScore,
                 });
-                return <button onClick={() => counterIncomingOffer(o.id)} className="text-xs px-3 py-2 sm:py-1.5 min-h-[36px] bg-amber-700 hover:bg-amber-600 rounded text-white inline-flex items-center gap-1"><Icon name="speech" size={12} /> 还价 {formatMoney(counterFee)} · {Math.round(probability * 100)}%</button>;
+                return <button disabled={isAdvancing} onClick={() => counterIncomingOffer(o.id)} className="text-xs px-3 py-2 sm:py-1.5 min-h-[36px] bg-amber-700 hover:bg-amber-600 disabled:bg-slate-700 disabled:text-slate-500 rounded text-white inline-flex items-center gap-1"><Icon name="speech" size={12} /> 还价 {formatMoney(counterFee)} · {Math.round(probability * 100)}%</button>;
               })()}
-              <button onClick={() => rejectIncomingOffer(o.id)} className="text-xs px-3 py-2 sm:py-1.5 min-h-[36px] bg-red-800 hover:bg-red-700 rounded text-white inline-flex items-center gap-1"><Icon name="x" size={12} /> 拒绝</button>
+              <button disabled={isAdvancing} onClick={() => rejectIncomingOffer(o.id)} className="text-xs px-3 py-2 sm:py-1.5 min-h-[36px] bg-red-800 hover:bg-red-700 disabled:bg-slate-700 disabled:text-slate-500 rounded text-white inline-flex items-center gap-1"><Icon name="x" size={12} /> 拒绝</button>
             </div>
           </div>
         ))}
@@ -203,7 +210,7 @@ export default function Market() {
                 </div>
                 <button
                   onClick={() => bidForOutgoingTarget(t.id, currentBid)}
-                  disabled={!canAfford}
+                  disabled={!canAfford || isAdvancing}
                   className="text-xs px-3 py-2 sm:py-1.5 min-h-[36px] bg-blue-700 hover:bg-blue-600 disabled:bg-slate-700 disabled:text-slate-500 rounded text-white"
                 >
                   <Icon name="outbox" size={12} className="inline-block mr-1" /> 报价
@@ -256,7 +263,7 @@ export default function Market() {
               <span className="text-amber-300 ml-auto">签字费 {formatMoney(signingCost)}</span>
               <button
                 onClick={() => signFromFreeAgentPool(p.uuid, signingTeamId)}
-                disabled={!canAfford}
+                disabled={!canAfford || isAdvancing}
                 className="text-[11px] px-3 py-1.5 min-h-[32px] bg-cyan-700 hover:bg-cyan-600 disabled:bg-slate-700 disabled:text-slate-500 rounded text-white"
               >签下</button>
             </div>
@@ -274,17 +281,18 @@ export default function Market() {
         <div className="flex gap-2 w-full sm:w-auto">
           {(pendingOffers.length + pendingTargets.length > 0) && (
             <button
+              disabled={isAdvancing}
               onClick={() => {
                 if (!confirmTransferAutoResolve(world, '全自动剩余')) return;
                 closeTransferWindow(true);
                 navigate('/', { state: { transferWindowClosed: 'auto' } });
               }}
-              className="text-xs px-3 py-2.5 min-h-[40px] bg-slate-700 hover:bg-slate-600 rounded text-slate-200 flex-1 sm:flex-none inline-flex items-center justify-center gap-1"
+              className="text-xs px-3 py-2.5 min-h-[40px] bg-slate-700 hover:bg-slate-600 disabled:opacity-50 disabled:cursor-not-allowed rounded text-slate-200 flex-1 sm:flex-none inline-flex items-center justify-center gap-1"
             ><Icon name="bolt" size={12} /> 全自动剩余</button>
           )}
           <button
             onClick={() => { closeTransferWindow(false); navigate('/', { state: { transferWindowClosed: 'manual' } }); }}
-            disabled={pendingOffers.length + pendingTargets.length > 0}
+            disabled={isAdvancing || pendingOffers.length + pendingTargets.length > 0}
             title={pendingOffers.length + pendingTargets.length > 0 ? '先逐项处理，或使用全自动剩余' : '按当前决定完成转会窗口'}
             className="text-xs px-4 py-2.5 min-h-[40px] bg-emerald-700 hover:bg-emerald-600 disabled:bg-slate-700 disabled:text-slate-500 disabled:cursor-not-allowed rounded text-white font-semibold flex-1 sm:flex-none inline-flex items-center justify-center gap-1"
           ><Icon name="check" size={12} /> 按当前决定完成</button>

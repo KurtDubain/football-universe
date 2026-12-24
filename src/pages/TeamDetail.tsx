@@ -1266,6 +1266,7 @@ function TeamTrendChart({ records, color }: { records: { seasonNumber: number; l
 function FireCoachButton({ teamId }: { teamId: string }) {
   const favoriteTeamIds = useGameStore(s => s.favoriteTeamIds);
   const fireCoach = useGameStore(s => s.fireCoach);
+  const isAdvancing = useGameStore(s => s.isAdvancing);
   const [confirming, setConfirming] = useState(false);
 
   if (!favoriteTeamIds.includes(teamId)) return null;
@@ -1273,8 +1274,8 @@ function FireCoachButton({ teamId }: { teamId: string }) {
   if (confirming) {
     return (
       <span className="flex gap-1 ml-auto">
-        <button onClick={() => { fireCoach(teamId); setConfirming(false); }}
-          className="min-h-11 px-2 py-1 text-[11px] bg-red-600 hover:bg-red-500 text-white rounded cursor-pointer sm:min-h-8">确认解雇</button>
+        <button disabled={isAdvancing} onClick={() => { fireCoach(teamId); setConfirming(false); }}
+          className="min-h-11 px-2 py-1 text-[11px] bg-red-600 hover:bg-red-500 disabled:bg-slate-700 disabled:text-slate-500 text-white rounded cursor-pointer sm:min-h-8">确认解雇</button>
         <button onClick={() => setConfirming(false)}
           className="min-h-11 px-2 py-1 text-[11px] bg-slate-700 text-slate-300 rounded cursor-pointer sm:min-h-8">取消</button>
       </span>
@@ -1282,8 +1283,8 @@ function FireCoachButton({ teamId }: { teamId: string }) {
   }
 
   return (
-    <button onClick={() => setConfirming(true)}
-      className="ml-auto min-h-11 px-2 py-1 text-[11px] bg-red-900/30 hover:bg-red-900/50 text-red-400 rounded cursor-pointer transition-colors sm:min-h-8">
+    <button disabled={isAdvancing} onClick={() => setConfirming(true)}
+      className="ml-auto min-h-11 px-2 py-1 text-[11px] bg-red-900/30 hover:bg-red-900/50 disabled:opacity-50 disabled:cursor-not-allowed text-red-400 rounded cursor-pointer transition-colors sm:min-h-8">
       解雇教练
     </button>
   );
