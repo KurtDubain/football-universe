@@ -21,6 +21,7 @@ import {
 } from '../engine/players/player-stat-selectors';
 import type { PlayerPosition } from '../types/player';
 import { PLAYER_STAT_SCOPE_TOOLTIPS } from '../engine/players/player-performance';
+import { PLAYER_AWARDS_SEASONS } from '../engine/season/storage-limits';
 import { PageHeader, PageShell, Panel, SegmentedControl } from '../components/ui';
 import { POSITION_CHIP, POSITION_CHIP_BASE } from '../components/position-chip';
 import { Icon } from '../components/Icon';
@@ -473,7 +474,7 @@ export default function Players() {
       <PageHeader
         title="球员中心"
         meta={rankingGroup === 'awards'
-          ? `第 ${seasonNumber} 赛季 · 奖项档案保留最近 50 季`
+          ? `第 ${seasonNumber} 赛季 · 奖项档案保留最近 ${PLAYER_AWARDS_SEASONS} 季`
           : rankingGroup === 'career'
             ? '生涯总计'
             : `第 ${seasonNumber} 赛季 · 当前赛季全赛事总计`}

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Panel, SegmentedControl } from '../components/ui';
 import { AWARD_META } from '../engine/awards/season-awards';
+import { PLAYER_AWARDS_SEASONS } from '../engine/season/storage-limits';
 import type { GameWorld } from '../engine/season/season-manager';
 import type { PlayerPosition } from '../types/player';
 import {
@@ -103,7 +104,7 @@ export default function PlayersAwardsPanel({
         <h2 id="player-awards-heading" className="ui-section-title">奖项</h2>
         <p className="ui-section-description">
           {view === 'records'
-            ? `${records.length} 条获奖记录 · 档案仅保留最近 50 季`
+            ? `${records.length} 条获奖记录 · 档案仅保留最近 ${PLAYER_AWARDS_SEASONS} 季`
             : `${leaders.length} 名球员获奖`}
         </p>
       </div>

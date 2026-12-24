@@ -7,6 +7,8 @@ import { validateWorldData } from '../src/engine/validation/world-data';
 import { LONG_SAVE_TARGET_BYTES, LONG_SAVE_TARGET_SEASON } from '../src/store/save-budget';
 import { archiveCompletedMatchDetails, boundWorldStorageMetadata } from '../src/store/save-compaction';
 import { createPersistedSaveEnvelope, measureWorldSaveSize, type SaveSizeReport } from '../src/store/save-size';
+import { backfillCoachRecords } from '../src/engine/honors/backfill-coach-records';
+import { repairLeagueHonors } from '../src/engine/honors/repair-league-honors';
 import { SAVE_STORAGE_KEY } from '../src/store/save-constants';
 import {
   MATCH_HISTORY_SEASONS,
@@ -75,6 +77,29 @@ function digestWorld(world: GameWorld): string {
 
 function parseWorld(save: string): GameWorld {
   return JSON.parse(save).state.world as GameWorld;
+}
+
+/**
+ * The expected world for a checkpoint has to be what a loaded save actually
+ * is. Reading a save runs the one-time legacy repairs at the end of
+ * `src/store/save-schema.ts` (`repairLeagueHonors`, then
+ * `backfillCoachRecords`: coach tenure numbering and season-end coach changes
+ * in `honorHistory`), so the world a browser holds after importing and
+ * reloading a checkpoint has been through them while a world advanced in Node
+ * has not. Comparing against the raw envelope made every checkpoint that still
+ * had something to repair fail its digest even though the page's save was
+ * intact.
+ *
+ * This mirrors that read path instead of importing `parseCurrentSave`:
+ * `save-schema` reaches `lz-string` through `compressed-storage`, and this
+ * script runs as ESM, where that CommonJS package exposes no named exports —
+ * the same reason `compressToUTF16` is required below. The read path's private
+ * `normalizeLegacyTeamPresentation` is not applied: it only rewrites legacy
+ * short names and a world this script simulates has none. If that ever stops
+ * being true, the digests below diverge and the gate says so.
+ */
+function parseExpectedWorld(save: string): GameWorld {
+  return backfillCoachRecords(repairLeagueHonors(parseWorld(save)));
 }
 
 const favoriteTeamId = Object.keys(initializeGameWorld(seed).teamBases)[0];
@@ -176,7 +201,7 @@ async function verifyCheckpointInBrowser(page: Page, checkpoint: Checkpoint): Pr
   });
   const reloadedWorld = parseWorld(reloadedSave);
   const validation = validateWorldData(reloadedWorld);
-  const originalWorld = parseWorld(checkpoint.save);
+  const originalWorld = parseExpectedWorld(checkpoint.save);
   const reloadDigestMatches = digestWorld(reloadedWorld) === digestWorld(originalWorld);
   const expectedAfterAdvance = advanceLikeStore(originalWorld);
 

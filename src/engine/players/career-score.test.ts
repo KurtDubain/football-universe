@@ -28,7 +28,7 @@ describe('retired performance evidence', () => {
     expect(JSON.stringify(world)).toBe(original);
     const frozen = { ...world, retirementHistory };
     expect(playerCareerScore(frozen, player.uuid)).toEqual({ value: 70, label: '生涯评分' });
-    frozen.playerStatsHistory.other = [{ ...world.playerStatsHistory[player.uuid][0], season: 40 }];
+    frozen.playerStatsHistory.other = [{ ...world.playerStatsHistory[player.uuid][0], season: 100 }];
     const pruned = enforceStorageLimits(frozen);
     expect(pruned.playerStatsHistory[player.uuid]).toBeUndefined();
     expect(playerCareerScore(pruned, player.uuid)).toEqual({ value: 70, label: '生涯评分' });

@@ -69,8 +69,8 @@ describe('minimal retirement archives', () => {
     expect(old.careerSummary?.totals.goals).toBe(20);
     // Simulate the normal rolling-history pruning, never a user's save.
     const future = enforceStorageLimits({ ...archivedWorld, playerStats: {}, playerStatsHistory: {},
-      playerAwardsHistory: Array.from({ length: 51 }, (_, i) => ({ ...world.playerAwardsHistory[0], season: i + 10, playerId: `other-${i}` })),
-      seasonState: { ...world.seasonState, seasonNumber: 61 } });
+      playerAwardsHistory: Array.from({ length: 105 }, (_, i) => ({ ...world.playerAwardsHistory[0], season: i + 10, playerId: `other-${i}` })),
+      seasonState: { ...world.seasonState, seasonNumber: 115 } });
     expect(playerCareerAwards(future, player.uuid)).toHaveLength(3);
     expect(computePlayerCareerTotals(future, player.uuid).minutesPlayed).toBe(960);
     expect(buildPlayerNarrativeThread(future, player.uuid)?.summary).toContain('3届金球');

@@ -2,17 +2,20 @@
  * Pure storage-cap helper.
  *
  * Several lists on `GameWorld` grow without bound across seasons. The biggest
- * offender is `matchHistory` (~600 entries / season). Without limits, a save
- * file blows past the 5MB localStorage quota after roughly 200 seasons.
+ * offender is `playerStatsHistory` (~500 rows / season), then `matchHistory`
+ * (~600 entries / season). Without limits a save file outgrows localStorage.
  *
  * `enforceStorageLimits` returns a NEW world with those lists sliced. It is
  * intentionally idempotent and has no side effects — call it as the very last
  * step of `initializeNewSeason` so caps are enforced exactly once per season
  * boundary, not on every window advance.
  *
- * Caps were picked to keep ~200 seasons of play comfortable in localStorage
- * while preserving enough history to be interesting (recent H2H, transfer
- * window, awards & per-team trend graph).
+ * Caps are sized against the 150-season long-save target in
+ * `src/store/save-budget.ts` (4 MiB, counted conservatively as UTF-16 code
+ * units × 2). A 150-season world measured under these caps is 3.61 MiB by that
+ * accounting, so raising a cap further would cross the target instead of
+ * buying headroom. Raising a cap only stops future trimming — seasons already
+ * dropped from an existing save never come back.
  */
 import type { GameWorld, MatchHistoryEntry } from './season-manager';
 import type { TransferRecord } from '../../types/transfer';
@@ -28,15 +31,15 @@ import { OBSERVER_SEASON_TRAJECTORY_LIMIT } from '../observation/season-trajecto
 import { WORLD_CUP_EDITION_HISTORY_LIMIT } from '../cups/world-cup-host';
 
 /** Keep matchHistory entries from the last N seasons (inclusive of current). */
-export const MATCH_HISTORY_SEASONS = 3;
+export const MATCH_HISTORY_SEASONS = 20;
 /** Keep transferHistory entries from the last N seasons (inclusive of current). */
-export const TRANSFER_HISTORY_SEASONS = 20;
+export const TRANSFER_HISTORY_SEASONS = 40;
 /** Keep playerAwardsHistory entries from the last N seasons (inclusive of current). */
-export const PLAYER_AWARDS_SEASONS = 50;
+export const PLAYER_AWARDS_SEASONS = 100;
 /** Per-team season-record cap (most recent N entries kept). */
-export const TEAM_SEASON_RECORDS_PER_TEAM = 40;
+export const TEAM_SEASON_RECORDS_PER_TEAM = 80;
 /** Keep player season rows only for this many recent completed seasons. */
-export const PLAYER_STATS_HISTORY_SEASONS = 25;
+export const PLAYER_STATS_HISTORY_SEASONS = 60;
 /** Keep only the most recent N memorable matches (oldest are dropped first). */
 export const MEMORABLE_CAP = 30;
 

@@ -153,7 +153,7 @@ describe('enforceStorageLimits', () => {
     });
     const out = enforceStorageLimits(world);
 
-    // Cutoff is currentSeason - MATCH_HISTORY_SEASONS + 1 = 96
+    // Cutoff is currentSeason - MATCH_HISTORY_SEASONS + 1
     const cutoff = currentSeason - MATCH_HISTORY_SEASONS + 1;
     expect(out.matchHistory).toHaveLength(MATCH_HISTORY_SEASONS);
     expect(out.matchHistory.every((m) => m.season >= cutoff)).toBe(true);
@@ -220,10 +220,11 @@ describe('enforceStorageLimits', () => {
 
   it('drops orphaned player-history keys outside the global history window', () => {
     const makeHistory = (season: number) => ({ season }) as import('../../types/player').PlayerSeasonStatsHistoryEntry;
+    const latestSeason = 90;
     const world = buildWorld({
       playerStatsHistory: {
         retiredLongAgo: [makeHistory(1)],
-        recentPlayer: Array.from({ length: 30 }, (_, index) => makeHistory(index + 1)),
+        recentPlayer: Array.from({ length: latestSeason }, (_, index) => makeHistory(index + 1)),
       },
     });
 
@@ -231,7 +232,7 @@ describe('enforceStorageLimits', () => {
 
     expect(out.playerStatsHistory.retiredLongAgo).toBeUndefined();
     expect(out.playerStatsHistory.recentPlayer).toHaveLength(PLAYER_STATS_HISTORY_SEASONS);
-    expect(out.playerStatsHistory.recentPlayer[0].season).toBe(6);
+    expect(out.playerStatsHistory.recentPlayer[0].season).toBe(latestSeason - PLAYER_STATS_HISTORY_SEASONS + 1);
   });
 
   it('caps active, completed, and cooling storyline metadata', () => {

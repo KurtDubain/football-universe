@@ -1,15 +1,16 @@
 import { Link } from 'react-router-dom';
 import { AWARD_META } from '../engine/awards/season-awards';
+import { PLAYER_AWARDS_SEASONS } from '../engine/season/storage-limits';
 import type { PlayerAward } from '../types/award';
 
 /**
  * 归档提示文案。
  *
- * `playerAwardsHistory` 按 `PLAYER_AWARDS_SEASONS`（src/engine/season/storage-limits.ts，当前 50）
+ * `playerAwardsHistory` 按 `PLAYER_AWARDS_SEASONS`（src/engine/season/storage-limits.ts）
  * 逐赛季裁剪，窗口外的赛季奖项已被丢弃且无法回溯。这是容量策略的正常结果，
  * 不是数据错误，所以文案与配色都刻意保持低调。
  */
-export const AWARDS_ARCHIVED_HINT = '球员记录已归档（仅保留最近 50 季）';
+export const AWARDS_ARCHIVED_HINT = `球员记录已归档（仅保留最近 ${PLAYER_AWARDS_SEASONS} 季）`;
 
 /** 射手王展示所需的最小字段，由 chronicle-awards 的读取层组装。 */
 export interface SeasonTopScorerView {
